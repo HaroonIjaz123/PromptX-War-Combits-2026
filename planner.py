@@ -38,10 +38,22 @@ def merge(facts):
             for k in ("open", "close", "shift_hours", "min_per_camp"): put(k, f.get(k), f)
         elif t == "doctor":
             put("doctor", f.get("name"), f); put("doctor_from", f.get("from"), f); put("doctor_until", f.get("until"), f)
+        elif t == "count_rule":  # tolerate a misnamed field: take the first value that is a known rule word
+            put("count_rule", next((str(v).lower() for v in [f.get("pick")] + list(f.values())
+                                    if str(v).lower() in ("higher", "lower", "latest")), None), f)
         elif t == "proposal": s["proposals"].append(f)
         elif t in ("constraint", "cold_chain"): s["constraints"].append(f.get("text") or f"Cold chain: {f.get('items')} ({f.get('msg')})")
         elif t == "irrelevant": s["ignored"].append(f"{f.get('msg')}: {f.get('reason')}")
     return s
+
+def choose_families(s):
+    """Conflicting counts: follow the rule a message states; with no rule, the newest count wins."""
+    rule = s["cfg"].get("count_rule") or "latest"
+    fams = s["families"]
+    if not fams: return {"count": 0, "msg": "none"}, rule
+    if rule == "higher": return max(fams, key=lambda f: num(f["count"])), rule
+    if rule == "lower": return min(fams, key=lambda f: num(f["count"])), rule
+    return sorted(fams, key=lambda f: (f.get("_batch", 0), f.get("date") or ""))[-1], rule
 
 def check_proposals(s):
     """A proposal never changes facts. Name the rule it breaks."""
@@ -49,45 +61,49 @@ def check_proposals(s):
     for p in s["proposals"]:
         bad = []
         if not num(p.get("kg")) and num(p.get("ration_days")):
-            fam = max((num(f["count"]) for f in s["families"]), default=0)
+            fam = num(choose_families(s)[0]["count"])
             p = dict(p, kg=fam * num(c.get("kg_per_family_day")) * num(p["ration_days"]))
         v = s["vehicles"].get(key(p.get("vehicle")))
         if v is None:
             v = next((x for k, x in s["vehicles"].items() if p.get("vehicle") and key(p["vehicle"]) in k), None)
         trips = num(p.get("trips"), 1)
         if v and num(p.get("kg")) > num(v.get("capacity_kg")) * trips > 0:
-            bad.append(f"VEHICLE WEIGHT LIMIT: {p['kg']} kg in {trips:g} trip(s), limit {v.get('capacity_kg')} kg per trip")
+            bad.append(f"VEHICLE WEIGHT LIMIT: {num(p['kg']):,.0f} kg in {trips:g} trip(s), limit {v.get('capacity_kg')} kg per trip "
+                       f"(source: {v.get('msg')})")
         if p.get("from_fund") and p.get("to_fund") and key(p["from_fund"]) != key(p["to_fund"]):
-            bad.append("RESTRICTED FUNDS: money must not move between donor funds")
+            bad.append("RESTRICTED FUNDS: money must not move between donor funds (each fund pays only its stated uses)")
         camp = s["camps"].get(key(p.get("camp")))
         if camp and num(p.get("people")) > num(camp.get("capacity")):
-            bad.append(f"CAMP CAPACITY: {p['people']} people, capacity {camp.get('capacity')}")
+            bad.append(f"CAMP CAPACITY: {p['people']} people, capacity {camp.get('capacity')} (source: {camp.get('msg')})")
         acc = s["access"].get(key(p.get("camp")))
         if acc and p.get("vehicle") and not any(key(p["vehicle"]) in key(a) or key(a) in key(p["vehicle"]) for a in acc.get("only_vehicles", [])):
             bad.append(f"ROAD ACCESS: {p['vehicle']} cannot reach {p.get('camp')} ({acc.get('msg')})")
         if num(p.get("volunteer_hours")) > num(c.get("max_hours"), 24):
-            bad.append(f"VOLUNTEER HOURS: maximum {c.get('max_hours')} per day")
+            bad.append(f"VOLUNTEER HOURS: maximum {c.get('max_hours')} per day (source: {s['why'].get('max_hours')})")
         if num(p.get("doctor_until")) > num(c.get("doctor_until"), 24):
-            bad.append(f"DOCTOR HOURS: available only until {c.get('doctor_until')}:00")
+            bad.append(f"DOCTOR HOURS: available only until {c.get('doctor_until')}:00 (source: {s['why'].get('doctor_until')})")
         if p.get("cold_items_without_cold_box"):
-            bad.append("COLD CHAIN: vaccines/insulin need a powered cold box for the whole trip")
+            src = next((f for f in s["constraints"] if "cold" in str(f).lower()), "cold-chain rule")
+            bad.append(f"COLD CHAIN: these items need a powered cold box for the whole trip (source: {src})")
         verdict = "REJECTED - " + "; ".join(bad) if bad else "NOT APPLIED - a proposal, no rule check failed; coordinator to confirm"
         out.append(f"{p.get('summary') or p.get('msg')} [{p.get('msg')}] -> {verdict}")
     return out
 
 def plan(s):
     c, warn, decide = s["cfg"], [], []
-    def need(k, default):
+    def need(k):
+        """No built-in values: a missing fact is reported, never filled in."""
         if c.get(k) is None:
-            warn.append(f"ASSUMPTION: no message gives {k}; using {default}")
-        return num(c.get(k), default)
-    days = int(need("days", 5)) or 1
-    ppf = need("persons_per_family", 5); share = need("women_children_share", 0.5)
-    kgd = need("kg_per_family_day", 3)
-    best = max(s["families"], key=lambda f: num(f["count"]), default={"count": 0, "msg": "none"})
+            warn.append(f"MISSING FACT: no message gives {k}; that part of the plan is left empty")
+        return num(c.get(k), 0)
+    days = int(need("days")) or 1
+    ppf = need("persons_per_family"); share = need("women_children_share")
+    kgd = need("kg_per_family_day")
+    best, rule = choose_families(s)
     fam = int(num(best["count"])); people = math.ceil(fam * ppf)
     counts = sorted({int(num(f["count"])) for f in s["families"]})
-    decide.append(f"Families = {fam} (highest of {counts}; rule: plan on the higher count; source: {best.get('msg')})")
+    src = s["why"].get("count_rule", "no message gives a rule, so the newest count is used")
+    decide.append(f"Families = {fam} (counts seen {counts}; rule: use the {rule} count; rule source: {src}; count source: {best.get('msg')})")
     price = {k: num(v.get("rs")) for k, v in s["prices"].items()}
     for k in ("ration_kg", "bedding_kit", "medicine_person"):
         if k not in price: warn.append(f"MISSING PRICE: {k}; its cost shows as 0")
@@ -101,10 +117,17 @@ def plan(s):
     for i, x in enumerate(camps):
         n = left if i == len(camps) - 1 else min(left, int(placed * num(x["capacity"]) / cap))
         n = min(n, int(num(x["capacity"]))); x["people"] = n; left -= n
-    for x in camps:
+    # priority: women and children take camp places first; others fill what is left
+    wc_placed = min(round(people * share), placed); wc_left = wc_placed
+    for i, x in enumerate(camps):
         add = min(left, int(num(x["capacity"])) - x["people"]); x["people"] += add; left -= add
-        x["women_children"] = round(x["people"] * share); x["others"] = x["people"] - x["women_children"]
-    if people > cap: warn.append(f"SHELTER SHORTFALL: {people - cap} people have no camp place")
+    for i, x in enumerate(camps):
+        wc = wc_left if i == len(camps) - 1 else min(wc_left, round(wc_placed * x["people"] / (placed or 1)))
+        x["women_children"] = min(wc, x["people"]); wc_left -= x["women_children"]
+        x["others"] = x["people"] - x["women_children"]
+    if people > cap:
+        warn.append(f"SHELTER SHORTFALL: {people - cap} people have no camp place; women and children were placed first "
+                    f"({round(people * share) - wc_placed} women/children and {people - cap - (round(people * share) - wc_placed)} others unplaced)")
 
     # money: each cost is paid only from funds that allow its use
     balance = {k: num(f.get("amount")) for k, f in s["funds"].items()}
@@ -179,10 +202,10 @@ def plan(s):
     if kits < fam: warn.append(f"BEDDING SHORTFALL: {fam - kits} families get no kit")
 
     # volunteer shifts and doctor
-    op, cl = int(need("open", 8)), int(need("close", 20)); sh = int(need("shift_hours", 6)) or 6
-    mn = int(need("min_per_camp", 4)); vols = int(need("volunteers", 0)); mh = need("max_hours", 8)
-    if sh > mh: warn.append(f"SHIFT RULE: {sh} h shift exceeds {mh} h limit")
-    slots = [(h, min(h + sh, cl)) for h in range(op, cl, sh)]
+    op, cl, sh = int(need("open")), int(need("close")), int(need("shift_hours"))
+    mn = int(need("min_per_camp")); vols = int(need("volunteers")); mh = need("max_hours") or 24
+    if sh > mh: warn.append(f"SHIFT RULE: {sh} h shift exceeds {mh} h limit ({s['why'].get('max_hours')})")
+    slots = [(h, min(h + sh, cl)) for h in range(op, cl, sh)] if sh > 0 and cl > op else []
     shifts, n = [], 1
     for a, b in slots:
         for x in camps:

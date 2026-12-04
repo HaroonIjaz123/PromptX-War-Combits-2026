@@ -2,11 +2,12 @@
 from llm import call_json
 
 SCHEMA = """Extract facts from relief-operation messages (English or Roman Urdu). Return JSON {"facts":[...]}.
-Every fact has: "type", "msg" (one string "sender: quote of at most 8 words"), "date" (YYYY-MM-DD or null).
+Every fact has: "type", "msg" (one string "sender: quote of at most 8 words"), "date" (YYYY-MM-DD of the message; null if no date is written).
 Types and fields (omit unknown fields, never guess):
 camp: name, capacity, closed(bool), separate_women_children(bool)
 access: camp, only_vehicles[](vehicle names that can reach it; [] if none)
-families: count
+families: count   (one fact for EVERY stated family count, even when messages disagree)
+count_rule: pick (exactly one of "higher","lower","latest"; a stated rule for which count to use when counts disagree)
 household: persons_per_family, women_children_share(0-1)
 operation: days, start(YYYY-MM-DD)
 ration: kg_per_family_day
@@ -25,10 +26,21 @@ Use one consistent name for each camp, vehicle and fund. Every message yields at
 Never fill a field the message does not state. Output strictly valid compact JSON on as few lines as possible.
 Requests unrelated to relief supplies, transport, money, camps, medical care or volunteers are irrelevant, not proposals."""
 
+# Key fields each fact type must carry. A fact missing them means the model output was incomplete.
+REQUIRED = {"camp": ["name"], "access": ["camp"], "families": ["count"], "count_rule": ["pick"], "price": ["item", "rs"],
+            "fund": ["amount", "uses"], "vehicle": ["name", "capacity_kg"], "doctor": ["until"], "volunteers": ["count"]}
+
+def incomplete(out):
+    """Names facts that miss a key field, so the caller can retry once. Empty list means complete."""
+    return [f"{f.get('type')}: {f.get('msg')} (missing {k})" for f in out.get("facts", []) if isinstance(f, dict)
+            for k in REQUIRED.get(f.get("type"), []) if f.get(k) in (None, "", [])]
+
 def read(text, known, trace):
     import datetime
     prompt = f"{SCHEMA}\nIf no year is written use {datetime.date.today().year}.\nNames already used: {known}\nMESSAGES:\n{text}"
-    out = call_json(prompt, "reading", trace)
+    why = ("messages are free text in English and Roman Urdu; only a language model can turn unseen wording into typed facts. "
+           "One call reads the whole input; all arithmetic and rule checks are plain code.")
+    out = call_json(prompt, "reading", trace, why, incomplete)
     if out is None:
         return None
     return [f for f in out["facts"] if isinstance(f, dict) and f.get("type")]

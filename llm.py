@@ -8,14 +8,17 @@ def load_env():
             if sep and not k.startswith("#"):
                 os.environ.setdefault(k, v.strip().strip('"'))
 
-def call_json(prompt, area, trace, budget=2):
-    """Return parsed JSON, or None if every attempt fails."""
+def call_json(prompt, area, trace, why="", check=None, budget=2):
+    """Return parsed JSON, or None if every attempt fails.
+    check(out) lists problems; if any, try the backup model once and keep the better answer."""
+    best = None
     load_env()
     models = [os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
               os.environ.get("GEMINI_BACKUP", "gemini-3.1-flash-lite")]
-    for model in models[:budget]:
+    for i, model in enumerate(models[:budget]):
         n = len(trace["calls"]) + 1
-        rec = {"n": n, "model": model, "area": area, "input": prompt, "output": "", "tokens": {}}
+        rec = {"n": n, "model": model, "area": area, "why": why + (" (retry with backup model after the previous call failed)" if i else ""),
+               "input": prompt, "output": "", "tokens": {}}
         trace["calls"].append(rec)
         body = {"contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
@@ -31,11 +34,14 @@ def call_json(prompt, area, trace, budget=2):
                              "thinking": u.get("thoughtsTokenCount", 0), "total": u.get("totalTokenCount", 0)}
             rec["output"] = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
             out = json.loads(rec["output"])
-            if isinstance(out, dict) and isinstance(out.get("facts"), list):
-                return out
-            rec["output"] += "  [rejected: no facts list]"
+            if not (isinstance(out, dict) and isinstance(out.get("facts"), list)):
+                rec["output"] += "  [rejected: no facts list]"; continue
+            problems = check(out) if check else []
+            if best is None or len(problems) < best[0]: best = (len(problems), out)
+            if not problems: return out
+            rec["output"] += f"  [incomplete: {'; '.join(problems)}]"
         except urllib.error.HTTPError as e:
             rec["output"] += f"[model error HTTP {e.code}]"
         except Exception as e:
             rec["output"] += f"  [model error: {type(e).__name__}]"
-    return None
+    return best[1] if best else None

@@ -5,6 +5,13 @@ from reader import read
 from planner import merge, plan
 from report import write_html, text_trace
 
+# which plan areas a fact type touches (used to report what an update changed)
+AREAS = {"camp": ["shelter", "food", "transport", "shifts"], "access": ["transport", "medical"], "families": ["shelter", "food", "medical", "budget"],
+         "count_rule": ["shelter", "food"], "household": ["shelter", "medical"], "operation": ["food", "budget"], "ration": ["food", "budget"],
+         "price": ["budget", "food", "medical", "shelter"], "fund": ["budget"], "vehicle": ["transport", "budget"],
+         "cold_chain": ["medical", "transport"], "volunteers": ["shifts"], "shifts": ["shifts"], "doctor": ["medical", "shifts"],
+         "proposal": [], "irrelevant": [], "constraint": ["other"]}
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: python3 relief.py <message-file>")
@@ -17,7 +24,8 @@ def main():
     known = {t: sorted({str(f.get("name")) for f in state["facts"] if f["type"] == t}) for t in ("camp", "vehicle", "fund")}
     facts = read(text, known, trace)
     state["batch"] += 1
-    trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]]])
+    affected = sorted({a for f in facts or [] for a in AREAS.get(f["type"], ["other"])})
+    trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]], affected])
     if facts is None:
         print("MODEL FAILED: previous plan kept. Run the same command again.")
     else:
