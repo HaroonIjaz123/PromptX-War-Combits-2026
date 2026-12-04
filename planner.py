@@ -81,7 +81,7 @@ def merge(facts):
         elif t == "price":
             old = s["prices"].get(f.get("item"))
             if old and old["rs"] != f.get("rs"):
-                s["stale"].append(f"{f.get('item')} price Rs {old['rs']} is out of date; now Rs {f.get('rs')} ({f.get('msg')})")
+                s["stale"].append(f"{f.get('item')} price Rs {num(old['rs']):g} is out of date; now Rs {num(f.get('rs')):g} ({f.get('msg')})")
             if num(f.get("rs")) > 0: s["prices"][f.get("item")] = f
         elif t == "household":
             for k in ("persons_per_family", "women_children_share"): put(k, f.get(k), f)
@@ -105,7 +105,7 @@ def merge(facts):
             s["cold_chain"].append(f)
             s["constraints"].append(f"Cold chain (enforced in transport): {', '.join(map(str, f.get('items') or []))} ({f.get('msg')})")
         elif t == "constraint": s["constraints"].append(f.get("text") or f.get("msg"))
-        elif t == "irrelevant": s["ignored"].append(f"{f.get('msg')}: {f.get('reason')}")
+        elif t == "irrelevant": s["ignored"].append(f"{f.get('msg')}: {f.get('reason') or 'not about relief work'}")
     return s
 
 def choose_families(s):

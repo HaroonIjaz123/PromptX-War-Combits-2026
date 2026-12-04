@@ -24,7 +24,8 @@ def call_json(prompt, area, trace, why="", check=None, budget=3, timeout=25):
                "input": prompt, "output": "", "tokens": {}}
         trace["calls"].append(rec)
         body = {"contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
+                "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 4096,
+                                     "thinkingConfig": {"thinkingLevel": "minimal"}}}  # no hidden thinking tokens; answer length capped
         req = urllib.request.Request(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             json.dumps(body).encode(),
