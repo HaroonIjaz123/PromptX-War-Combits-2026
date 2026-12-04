@@ -31,6 +31,24 @@ echo 'DATABASE_URL=postgresql:///relief' >> .env
 
 `python3 relief.py ...` automatically uses `venv/bin/python` when the venv exists (it has the PostgreSQL driver).
 
+## Email import (`ingest.py`, plain code, no model calls)
+
+Turns emails into a plain-text pack, which the same one command then reads.
+
+```bash
+python3 ingest.py mail1.eml inbox.mbox -o packs/email.txt   # from email files
+python3 ingest.py -o packs/email.txt                         # from the inbox (IMAP, read-only)
+python3 relief.py packs/email.txt
+```
+
+- Keeps sender, date, subject and the original text (English or Roman Urdu). Missing sender or date is written as `unknown`.
+- Removes quoted replies (`>` lines, "On ... wrote:") and signatures; attachments are named, not read.
+- Same sender + same text is kept once ("merged duplicate"), also across uploads to the same plan. Different senders are never merged.
+- Sorted by date; the same input always gives the same file. Files that are not email are refused (no model call).
+- On the web page: drop a `.eml` or `.mbox` file on the upload box. With `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`
+  (optional `IMAP_FOLDER`, `IMAP_SEARCH`, `IMAP_LIMIT`) in `.env`, a **Fetch from email inbox** button appears.
+  The inbox is opened read-only and messages are not marked as read. Gmail needs an app password.
+
 ## Export to PDF
 
 The **Export PDF** button (top right of the page) downloads the current plan: key numbers, what needs attention,
@@ -68,6 +86,7 @@ light and dark mode, phone layout.
 | `app.py` + `templates/` + `static/` | Flask interface: one view per area, alerts, trace panel, upload, history | judges must read raw text |
 | `store.py` | saves runs, calls, facts and plans in PostgreSQL; reads them back for the page | no history; plan only in files |
 | `pdf_export.py` | builds the plan PDF | no printable plan to share |
+| `ingest.py` | emails (.eml, .mbox, IMAP) to a plain-text pack; dedupe | emails must be copied into a text file by hand |
 
 ## Token use (measured, model's own counts)
 

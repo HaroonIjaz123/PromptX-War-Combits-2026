@@ -329,3 +329,4 @@ pre { white-space: pre-wrap; word-break: break-word; background: var(--panel-sof
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+.upload button.secondary { background: var(--panel); color: var(--accent); border: 1px solid var(--accent); }

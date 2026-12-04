@@ -108,7 +108,7 @@ def area(name):
     ctx = build(*data) if data else {}
     if name == "history":
         ctx["history"], ctx["history_error"] = store.history()
-    return render_template("index.html", areas=AREAS, current=name, has_plan=bool(data), version=version(), **ctx)
+    return render_template("index.html", areas=AREAS, current=name, has_plan=bool(data), version=version(), imap=imap_ready(), **ctx)
 
 @app.route("/export.pdf")
 def export_pdf():
@@ -121,32 +121,19 @@ def export_pdf():
     name = f"relief-plan-{time.strftime('%Y%m%d-%H%M')}.pdf"
     return Response(body, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
-@app.route("/upload", methods=["POST"])
-def upload():
-    back = request.form.get("back") or url_for("area", name="overview")
-    f = request.files.get("file")
-    if not f or not f.filename:
-        flash(("bad", "Choose a message file first (drop it on the box or click Browse).")); return redirect(back)
-    if not re.search(r"\.(txt|text|md)$|^[^.]+$", f.filename, re.I):
-        flash(("bad", f"{f.filename} is not a text file. Upload a .txt file with the messages.")); return redirect(back)
-    raw = f.read()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        flash(("bad", f"{f.filename} is not readable text (expected UTF-8).")); return redirect(back)
-    if not text.strip():
-        flash(("bad", f"{f.filename} is empty. Nothing was changed.")); return redirect(back)
+def run_pack(text, fname, mode, back, note=""):
+    """Save the text to out/uploads/ and run exactly the one command on it. Same path for every source."""
     if not RUNNING.acquire(blocking=False):
         flash(("bad", "The planner is already running. Wait for it to finish, then try again.")); return redirect(back)
     try:
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        if request.form.get("mode") == "new_pack" and os.path.exists(os.path.join(OUT, "state.json")):
+        if mode == "new_pack" and os.path.exists(os.path.join(OUT, "state.json")):
             keep = os.path.join(OUT, "archive", stamp)   # the old plan is kept, never deleted
             os.makedirs(keep, exist_ok=True)
             for name in ("state.json", "plan.json", "final.txt"):
                 if os.path.exists(os.path.join(OUT, name)): shutil.move(os.path.join(OUT, name), keep)
         os.makedirs(os.path.join(OUT, "uploads"), exist_ok=True)
-        path = os.path.join(OUT, "uploads", f"{stamp}_{re.sub(r'[^A-Za-z0-9._-]', '_', f.filename)}")
+        path = os.path.join(OUT, "uploads", f"{stamp}_{re.sub(r'[^A-Za-z0-9._-]', '_', fname)}")
         open(path, "w", encoding="utf-8").write(text)
         t0 = time.time()
         try:  # exactly the one command, on the saved file
@@ -160,15 +147,83 @@ def upload():
         if r.returncode != 0:
             flash(("bad", (out.strip().splitlines() or ["The planner stopped with an error."])[-1]))
         elif "already applied" in out:
-            flash(("info", f"{f.filename} was already applied. The plan is unchanged and no model call was made."))
+            flash(("info", f"{fname} was already applied. The plan is unchanged and no model call was made."))
         elif "MODEL FAILED" in out:
-            flash(("bad", f"The model could not be reached for {f.filename}. The previous plan is kept. Try again."))
+            flash(("bad", f"The model could not be reached for {fname}. The previous plan is kept. Try again."))
         else:
             kind, calls, n = tok[-1] if tok else ("run", "[]", "0")
-            flash(("ok", f"{f.filename} applied ({kind}) in {secs:.1f} s · {len(json.loads(calls))} model call(s) · {int(n):,} tokens."))
+            flash(("ok", f"{note}{fname} applied ({kind}) in {secs:.1f} s · {len(json.loads(calls))} model call(s) · {int(n):,} tokens."))
     finally:
         RUNNING.release()
     return redirect(back)
+
+def email_pack(messages, mode):
+    """Emails -> pack text via ingest.py (plain code). Returns (text, note) or (None, reason).
+    Remembers emails already applied to this plan (out/email_seen.json), so a re-sent email is not applied twice."""
+    import ingest
+    seen_file = os.path.join(OUT, "email_seen.json")
+    earlier = []
+    if mode != "new_pack" and os.path.exists(seen_file):
+        try: earlier = json.load(open(seen_file, encoding="utf-8"))
+        except ValueError: earlier = []
+    text, report = ingest.build(messages, earlier)
+    if not text.strip():
+        return None, "Nothing new to apply: " + "; ".join(report) + "."
+    os.makedirs(OUT, exist_ok=True)
+    json.dump(earlier, open(seen_file, "w", encoding="utf-8"))
+    return text, "Email: " + "; ".join(report) + ". "
+
+@app.route("/upload", methods=["POST"])
+def upload():
+    back = request.form.get("back") or url_for("area", name="overview")
+    mode = request.form.get("mode")
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash(("bad", "Choose a message file first (drop it on the box or click Browse).")); return redirect(back)
+    raw = f.read()
+    if re.search(r"\.(eml|mbox)$", f.filename, re.I):  # emails: turned into a plain-text pack first, then the same command
+        import email, email.policy, mailbox, tempfile
+        try:
+            if f.filename.lower().endswith(".mbox"):
+                with tempfile.NamedTemporaryFile(suffix=".mbox") as tmp:
+                    tmp.write(raw); tmp.flush()
+                    msgs = [email.message_from_bytes(bytes(m), policy=email.policy.default) for m in mailbox.mbox(tmp.name)]
+            else:
+                msgs = [email.message_from_bytes(raw, policy=email.policy.default)]
+            text, note = email_pack(msgs, mode)
+        except Exception as e:
+            text, note = None, f"Could not read {f.filename} as email ({type(e).__name__})."
+        if text is None:
+            flash(("bad", note)); return redirect(back)
+        return run_pack(text, re.sub(r"\.(eml|mbox)$", ".txt", f.filename, flags=re.I), mode, back, note)
+    if not re.search(r"\.(txt|text|md)$|^[^.]+$", f.filename, re.I):
+        flash(("bad", f"{f.filename} is not a text or email file. Upload .txt, .eml or .mbox.")); return redirect(back)
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        flash(("bad", f"{f.filename} is not readable text (expected UTF-8).")); return redirect(back)
+    if not text.strip():
+        flash(("bad", f"{f.filename} is empty. Nothing was changed.")); return redirect(back)
+    return run_pack(text, f.filename, mode, back)
+
+@app.route("/fetch-email", methods=["POST"])
+def fetch_email():
+    """Read the inbox (IMAP, read-only; settings from .env) and run the result as a pack or a message."""
+    import ingest
+    back = request.form.get("back") or url_for("area", name="overview")
+    try:
+        text, note = email_pack(list(ingest.from_imap()), request.form.get("mode"))
+    except SystemExit as e:
+        text, note = None, str(e)
+    except Exception as e:
+        text, note = None, f"Could not read the inbox ({type(e).__name__}). Check IMAP settings in .env."
+    if text is None:
+        flash(("bad", note)); return redirect(back)
+    return run_pack(text, f"inbox-{time.strftime('%H%M%S')}.txt", request.form.get("mode"), back, note)
+
+def imap_ready():
+    store.load_env()
+    return all(os.environ.get(k) for k in ("IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD"))
 
 @app.route("/api/version")
 def api_version():
