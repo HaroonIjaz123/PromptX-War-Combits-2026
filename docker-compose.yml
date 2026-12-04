@@ -1,0 +1,43 @@
+# One command runs the whole application:   docker compose up --build
+#   UI   -> http://localhost:5000      API -> http://localhost:8000/docs      DB -> PostgreSQL 16
+# Secrets (GEMINI_API_KEY, IMAP_*) come from .env, which is never committed.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: relief
+      POSTGRES_USER: relief
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-relief-local}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relief -d relief"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: { context: ., dockerfile: docker/api/Dockerfile }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://relief:${POSTGRES_PASSWORD:-relief-local}@db:5432/relief
+    volumes:
+      - plan-data:/app/out
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  ui:
+    build: { context: ., dockerfile: docker/ui/Dockerfile }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://relief:${POSTGRES_PASSWORD:-relief-local}@db:5432/relief
+    volumes:
+      - plan-data:/app/out
+    ports: ["5000:5000"]
+    depends_on:
+      db: { condition: service_healthy }
+      api: { condition: service_started }
+
+volumes:
+  db-data:
+  plan-data:

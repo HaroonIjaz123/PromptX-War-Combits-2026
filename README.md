@@ -82,6 +82,22 @@ icon + word + colour for every alert (never colour alone); trace calls collapsed
 a notice (not a forced reload) when a new message is processed; keyboard focus, skip link,
 light and dark mode, phone layout.
 
+## Docker (multi-container)
+
+```bash
+docker compose up --build
+```
+
+| Container | What it runs | Address |
+|---|---|---|
+| `db` | PostgreSQL 16 (data in the `db-data` volume) | internal, port 5432 |
+| `api` | FastAPI server `api/main.py` (`docker/api/Dockerfile`) | http://localhost:8000/docs |
+| `ui` | Flask web interface `app.py` (`docker/ui/Dockerfile`) | http://localhost:5000 |
+
+`api` and `ui` share the `plan-data` volume (`out/`) and the same database, so a message sent through either updates the same plan.
+Both run the same one command inside (`python3 relief.py <file>`). Secrets come from `.env` (never copied into images).
+API: `GET /api/health`, `/api/plan`, `/api/trace`, `/api/history`, `/api/plan.pdf`; `POST /api/messages` (file + `mode=message|new_pack`).
+
 ## Folder structure
 
 ```
