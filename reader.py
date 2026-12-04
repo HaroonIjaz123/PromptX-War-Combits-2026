@@ -4,7 +4,7 @@ from llm import call_json
 SCHEMA = """Extract facts from relief-operation messages (English or Roman Urdu). Return JSON {"facts":[...]}.
 Every fact has: "type", "msg" (one string "sender: quote of at most 8 words"), "date" (YYYY-MM-DD of the message; null if no date is written).
 Types and fields (omit unknown fields, never guess):
-camp: name, capacity, closed(bool), separate_women_children(bool)
+camp: name, capacity, closed(bool: true only if the whole camp is shut), separate_women_children(bool)
 access: camp, only_vehicles[](vehicle names that can reach it; [] if none)
 families: count   (one fact for EVERY stated family count, even when messages disagree)
 count_rule: pick (exactly one of "higher","lower","latest"; a stated rule for which count to use when counts disagree)

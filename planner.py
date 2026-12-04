@@ -18,6 +18,8 @@ def merge(facts):
     for f in sorted(facts, key=lambda f: (f.get("_batch", 0), f.get("date") or "")):
         t = f["type"]
         if t in ("camp", "vehicle", "fund"):
+            if t == "camp" and num(f.get("capacity")) > 0:
+                f = dict(f, closed=False)  # a camp given a positive capacity is open (a partly closed camp just has less room)
             d = s[t + "s"].setdefault(key(f.get("name")), {})
             d.update({k: v for k, v in f.items() if v is not None})
         elif t == "access": s["access"][key(f.get("camp"))] = f
@@ -189,8 +191,11 @@ def plan(s):
             used[(v["id"], 1)] = used.get((v["id"], 1), 0) + (1 if free(v, 1) else 0)
             trips.append({"day": 1, "vehicle": v["id"], "camp": x["name"], "cargo": "medicines (cold box, powered)", "kg": 0, "rs": num(v.get("rs_per_trip"))})
         else:
-            warn.append(f"MEDICINE ACCESS: no generator vehicle can reach {x['name']}; keep its vaccines/insulin in the cold box "
-                        "at a reachable camp and bring patients there")
+            hub = next((y["name"] for y in camps if any(v in cold for v in reach(y))), "none")
+            acc = (s["access"].get(key(x["name"])) or {}).get("msg", "no access message")
+            warn.append(f"MEDICINE ACCESS CONFLICT at {x['name']}: cold-chain medicines need a powered cold-box vehicle, but none can reach it "
+                        f"(access: {acc}). Decision: cold-chain medicines stay in the powered vehicle's cold box at {hub}; "
+                        f"{x['name']} patients who need them are treated at {hub} during the doctor's hours; other medicine goes by an allowed vehicle")
     total = sum(x["people"] for x in camps) or 1
     for x in sorted(camps, key=lambda x: (len(reach(x)), -x["people"])):
         x["ration_kg"] = round(ration_kg * x["people"] / total, 1)

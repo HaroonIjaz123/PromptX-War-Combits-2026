@@ -1,5 +1,5 @@
 """The only file that talks to a model. Every call is numbered and traced."""
-import json, os, urllib.request, urllib.error
+import json, os, time, urllib.request, urllib.error
 
 def load_env():
     if os.path.exists(".env"):
@@ -8,16 +8,18 @@ def load_env():
             if sep and not k.startswith("#"):
                 os.environ.setdefault(k, v.strip().strip('"'))
 
-def call_json(prompt, area, trace, why="", check=None, budget=2):
+def call_json(prompt, area, trace, why="", check=None, budget=3):
     """Return parsed JSON, or None if every attempt fails.
     check(out) lists problems; if any, try the backup model once and keep the better answer."""
     best = None
     load_env()
     models = [os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
               os.environ.get("GEMINI_BACKUP", "gemini-3.1-flash-lite")]
+    models.append(models[0])  # third and last try: primary again after a pause (busy-server errors are usually brief)
     for i, model in enumerate(models[:budget]):
+        if i == 2: time.sleep(3)
         n = len(trace["calls"]) + 1
-        rec = {"n": n, "model": model, "area": area, "why": why + (" (retry with backup model after the previous call failed)" if i else ""),
+        rec = {"n": n, "model": model, "area": area, "why": why + ["", " (retry with backup model: previous call failed or was incomplete)", " (last retry with first model after a 3 s pause)"][i],
                "input": prompt, "output": "", "tokens": {}}
         trace["calls"].append(rec)
         body = {"contents": [{"parts": [{"text": prompt}]}],

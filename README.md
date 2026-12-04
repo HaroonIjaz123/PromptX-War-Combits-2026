@@ -1,14 +1,54 @@
 # Flood relief planner
 
-Run: `python3 relief.py messages.txt` (Python 3.9+, no packages). Later messages: same command with the new file.
-New session: `rm -rf out`. Needs `.env` with `GEMINI_API_KEY=` (optional `GEMINI_MODEL`, `GEMINI_BACKUP`).
+Reads a pack of messy relief messages (English and Roman Urdu) and builds a 5-area-plus-budget relief plan:
+shelter, food, transport, medical, budget and volunteer shifts. New messages update the same plan.
 
-| File | Does | Without it |
+## Run (one command for every message)
+
+```bash
+rm -rf out                         # once, before a NEW pack only (clears the saved state)
+python3 relief.py pack.txt         # first run on the pack
+python3 relief.py new_message.txt  # each new message after that: same command, no flags
+```
+
+Python 3.9+, no packages. Needs `.env` with `GEMINI_API_KEY=` (optional `GEMINI_MODEL`, `GEMINI_BACKUP`).
+Output: printed trace, `out/plan.html` (the interface), `out/final.txt` (final plan + full trace, upload this), `out/plan.json`.
+
+## How it works
+
+`message file → reader (1 model call) → typed facts → merge → rule checks + arithmetic → plan → trace + HTML`
+
+| File | Does | What breaks without it |
 |---|---|---|
-| reader.py | one model call: messy text to typed facts | cannot read unseen wording |
-| llm.py | calls model, records tokens, backup model | no trace; one error ends the run |
-| planner.py | merges facts, rejects rule-breaking proposals, all arithmetic | no valid plan |
-| report.py | HTML views and text trace | nothing to show |
+| `relief.py` | the one command; keeps state between messages in `out/state.json` | no updates: every message would start from nothing |
+| `reader.py` | the only language step: one call turns messy text into typed facts, each with sender, short quote and date | unseen wording and Roman Urdu cannot be read |
+| `llm.py` | calls Gemini, records model name and the model's own token counts, retries | no trace; one model error would end the run |
+| `planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |
+| `report.py` | HTML views (one per area, alerts first, trace panel) and the text trace | nothing to show the judge |
 
-Choices: one small model, one call per run, to save tokens. No agents beyond the reader.
-Known limit: constraints of unknown types are listed for manual checking, not enforced.
+## Where AI is used, and why only there
+
+- **AI (area tag `reading`)**: one call per input file, whole pack in one call, one call per new message.
+  Only language needs a model. A call is retried only on an error or when key fields are missing
+  (backup model, then the first model again after 3 s), so at most 3 calls per run.
+- **Plain code**: every number (people, kg, trips, rupees, shifts), every rule check, every conflict decision.
+- **Model**: `gemini-3.5-flash-lite` (small, fast, cheap, reads Roman Urdu well, returns JSON mode). Backup: `gemini-3.1-flash-lite`.
+- **Slip for the volunteer**: every message makes model calls in `reading` only (1 call normally).
+
+## Rules the code applies
+
+- **Newer information**: facts replace older ones by **topic and date**, not by sender (a price, a camp's capacity, a setting).
+- **Conflicting counts**: follow the rule a message states (e.g. "use the higher one"), read from the pack. If no message gives one, the newest count wins.
+- **Change vs wrong message**: a new fact (capacity drop, new price, closed road) is accepted and the plan is redone.
+  A request or claim that would break a rule (vehicle weight, closed road, fund crossing, camp capacity, doctor or volunteer hours, cold chain)
+  is **rejected**, the plan is kept, and the trace names the rule and its source message.
+- **Shortage priority**: medicine → equal food for every family → transport → bedding. Women and children get shelter places first.
+  Money never moves between funds; shortfalls are printed.
+- **Can't-reach conflict**: if a camp can only be reached by vehicles without a feature an item needs (e.g. a powered cold box),
+  the conflict is flagged with both sources and the service moves to a camp that vehicle reaches.
+- **No built-in facts**: nothing from any pack is in the code. A missing fact is reported, never filled in.
+
+## Known limits
+
+- Constraints of a kind the reader has no type for are listed under "other constraints, check manually", not enforced.
+- Run `rm -rf out` before a new pack, or the old pack's facts stay in the state.
