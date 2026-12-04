@@ -11,12 +11,27 @@ python3 relief.py pack.txt         # first run on the pack
 python3 relief.py new_message.txt  # each new message after that: same command, no flags
 ```
 
-Python 3.9+, no packages. Needs `.env` with `GEMINI_API_KEY=` (optional `GEMINI_MODEL`, `GEMINI_BACKUP`).
-Output: printed trace, `out/plan.html` (the interface), `out/final.txt` (final plan + full trace, upload this), `out/plan.json`.
+The planner needs Python 3.9+ and no packages. Needs `.env` with `GEMINI_API_KEY=` (optional `GEMINI_MODEL`, `GEMINI_BACKUP`).
+Output: printed trace, `out/final.txt` (final plan + full trace, upload this), `out/plan.json`, `out/state.json`.
+
+## Interface (Flask)
+
+```bash
+python3 -m venv venv && venv/bin/pip install -r requirements.txt   # once
+venv/bin/python app.py                                             # open http://127.0.0.1:5000
+```
+
+Read-only: it shows what `relief.py` saved, so every message still goes through the one command.
+Design follows usability heuristics: status always visible (last update, runs, tokens, issue count);
+problems first ("Needs attention": rejected messages with the rule broken, warnings, stale, ignored);
+one tab per area with issue badges (recognition, not recall); plain words instead of field names;
+icon + word + colour for every alert (never colour alone); trace calls collapsed until opened;
+a notice (not a forced reload) when a new message is processed; keyboard focus, skip link,
+light and dark mode, phone layout.
 
 ## How it works
 
-`message file → reader (1 model call) → typed facts → merge → rule checks + arithmetic → plan → trace + HTML`
+`message file → reader (1 model call) → typed facts → merge → rule checks + arithmetic → plan → printed trace + Flask interface`
 
 | File | Does | What breaks without it |
 |---|---|---|
@@ -24,7 +39,8 @@ Output: printed trace, `out/plan.html` (the interface), `out/final.txt` (final p
 | `reader.py` | the only language step: one call turns messy text into typed facts, each with sender, short quote and date | unseen wording and Roman Urdu cannot be read |
 | `llm.py` | calls Gemini, records model name and the model's own token counts, retries | no trace; one model error would end the run |
 | `planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |
-| `report.py` | HTML views (one per area, alerts first, trace panel) and the text trace | nothing to show the judge |
+| `report.py` | the printed text trace | no trace in the terminal or in `final.txt` |
+| `app.py` + `templates/` + `static/` | Flask interface: one view per area, alerts, trace panel | judges must read raw text |
 
 ## Where AI is used, and why only there
 

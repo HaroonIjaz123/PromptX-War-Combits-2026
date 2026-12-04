@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relief Plan · {{ dict(areas)[current] }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <div>
+      <h1>Flood Relief Plan</h1>
+      {% if has_plan %}
+      <p class="meta">Updated {{ updated }} · {{ runs|length }} run{{ 's' if runs|length != 1 }} · {{ total_tokens|n }} tokens · model {{ model }}</p>
+      {% endif %}
+    </div>
+    {% if has_plan %}
+      {% if counts.overview %}
+      <a class="pill warn" href="{{ url_for('area', name='overview') }}#attention"><span aria-hidden="true">!</span> {{ counts.overview }} need{{ 's' if counts.overview == 1 }} attention</a>
+      {% else %}
+      <span class="pill ok"><span aria-hidden="true">✓</span> Plan valid, no issues</span>
+      {% endif %}
+    {% endif %}
+  </div>
+  <nav class="wrap tabs" aria-label="Plan areas">
+    {% for key, label in areas %}
+    <a href="{{ url_for('area', name=key) }}" {% if key == current %}aria-current="page"{% endif %}>
+      {{ label }}{% if has_plan and key not in ('overview', 'trace', 'decisions') and counts[key] %} <span class="badge" aria-label="{{ counts[key] }} issues">{{ counts[key] }}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </nav>
+</header>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  A new message was processed. <button type="button" onclick="location.reload()">Show updated plan</button>
+</div>
+
+<main id="main" class="wrap">
+{% if not has_plan %}
+  <section class="empty">
+    <h2>No plan yet</h2>
+    <p>Run the planner on a message pack in a terminal. This page updates by itself.</p>
+    <pre>python3 relief.py pack.txt</pre>
+  </section>
+{% else %}
+
+{% macro area_issues(name) %}
+  {% for i in issues if i.area == name %}
+  <div class="alert warn"><strong><span aria-hidden="true">!</span> {{ i.title }}</strong> {{ i.detail }}</div>
+  {% endfor %}
+{% endmacro %}
+
+{% if current == 'overview' %}
+  <section aria-labelledby="k">
+    <h2 id="k" class="sr">Key numbers</h2>
+    <div class="cards">
+      <div class="card"><span>Families</span><b>{{ s.families|n }}</b></div>
+      <div class="card"><span>People</span><b>{{ s.people|n }}</b></div>
+      <div class="card"><span>Days</span><b>{{ s.days }}</b></div>
+      <div class="card"><span>Rations</span><b>{{ s.ration_kg|n }} <small>kg</small></b></div>
+      <div class="card"><span>Camp places</span><b>{{ s.camp_capacity|n }}</b></div>
+      <div class="card"><span>Bedding kits</span><b>{{ s.bedding_kits|n }}</b></div>
+      <div class="card"><span>Vehicle trips</span><b>{{ s.trips }}</b></div>
+      <div class="card"><span>Transport cost</span><b>{{ s.transport_rs|rs }}</b></div>
+    </div>
+  </section>
+
+  <section id="attention" aria-labelledby="att">
+    <h2 id="att">Needs attention</h2>
+    {% if not rejected and not issues %}<p class="muted">Nothing. Every message fits the rules.</p>{% endif %}
+    {% for r in rejected %}
+    <div class="alert {{ 'bad' if r.rejected else 'info' }}">
+      <strong><span aria-hidden="true">{{ '✕' if r.rejected else 'i' }}</span> {{ 'Rejected message' if r.rejected else 'Not applied' }}</strong>
+      <q>{{ r.what }}</q><br><span class="why">Rule broken: {{ r.verdict }}</span>
+    </div>
+    {% endfor %}
+    {% for i in issues %}
+    <div class="alert warn"><strong><span aria-hidden="true">!</span> {{ i.title }}</strong> {{ i.detail }}
+      {% if i.area != 'overview' %}<a href="{{ url_for('area', name=i.area) }}">Open {{ i.area }}</a>{% endif %}</div>
+    {% endfor %}
+  </section>
+
+  <div class="two">
+    <section aria-labelledby="st">
+      <h2 id="st">Out-of-date information</h2>
+      {% for x in plan.stale %}<div class="alert muted-box"><strong>Replaced</strong> {{ x|readable }}</div>{% else %}<p class="muted">None.</p>{% endfor %}
+    </section>
+    <section aria-labelledby="ig">
+      <h2 id="ig">Ignored messages</h2>
+      {% for x in plan.ignored %}<div class="alert muted-box"><strong>Not relevant</strong> {{ x|readable }}</div>{% else %}<p class="muted">None.</p>{% endfor %}
+    </section>
+  </div>
+
+  {% if plan.other_constraints_check_manually %}
+  <section aria-labelledby="mc">
+    <h2 id="mc">Rules to check by hand</h2>
+    <p class="muted">These rules were read from messages but are not a type the planner enforces. A coordinator should check them.</p>
+    <ul class="list">{% for x in plan.other_constraints_check_manually %}<li>{{ x }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+{% elif current == 'shelter' %}
+  <h2>Shelter</h2>
+  {{ area_issues('shelter') }}
+  <p class="lead">{{ s.people|n }} people from {{ s.families|n }} families · {{ s.camp_capacity|n }} camp places. Women and children get places first and stay in a separate section.</p>
+  {% for c in plan.shelter %}
+  {% set wc = (c.women_children / c.capacity * 100) if c.capacity else 0 %}
+  {% set ot = (c.others / c.capacity * 100) if c.capacity else 0 %}
+  <div class="row-card">
+    <div class="row-head"><h3>{{ c.name }}</h3><span>{{ c.people|n }} / {{ c.capacity|n }} places</span></div>
+    <div class="bar" role="img" aria-label="{{ c.women_children }} women and children, {{ c.others }} others, out of {{ c.capacity }} places">
+      <i class="seg a" style="width:{{ wc }}%"></i><i class="seg b" style="width:{{ ot }}%"></i>
+    </div>
+    <p class="legend"><span class="dot a"></span>Women and children section: {{ c.women_children|n }} <span class="dot b"></span>Others: {{ c.others|n }} <span class="dot c"></span>Free: {{ (c.capacity - c.people)|n }}</p>
+  </div>
+  {% endfor %}
+
+{% elif current == 'food' %}
+  <h2>Food</h2>
+  {{ area_issues('food') }}
+  <p class="lead">{{ s.ration_kg|n }} kg of rations for {{ s.families|n }} families over {{ s.days }} days, shared equally by family.</p>
+  <div class="scroll"><table><caption class="sr">Rations per camp</caption><thead><tr><th scope="col">Camp</th><th scope="col" class="num">Rations (kg)</th></tr></thead>
+  <tbody>{% for f in plan.food %}<tr><td>{{ f.camp }}</td><td class="num">{{ f.ration_kg|n }}</td></tr>{% endfor %}</tbody></table></div>
+
+{% elif current == 'transport' %}
+  <h2>Transport</h2>
+  {{ area_issues('transport') }}
+  <p class="lead">{{ s.trips }} trips · {{ s.transport_rs|rs }}. Only vehicles that can reach a camp are sent there. Cold-chain medicine travels only in a powered cold-box vehicle.</p>
+  {% for d, ts in days %}
+  <h3>Day {{ d }}</h3>
+  <div class="scroll"><table><thead><tr><th scope="col">Vehicle</th><th scope="col">To camp</th><th scope="col">Cargo</th><th scope="col" class="num">Load (kg)</th><th scope="col" class="num">Cost</th></tr></thead>
+  <tbody>{% for t in ts %}<tr><td>{{ t.vehicle }}</td><td>{{ t.camp }}</td><td>{{ t.cargo }}</td><td class="num">{{ t.kg|n }}</td><td class="num">{{ t.rs|rs }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="muted">No trips planned.</p>{% endfor %}
+
+{% elif current == 'medical' %}
+  <h2>Medical</h2>
+  {{ area_issues('medical') }}
+  {% for m in plan.medical %}
+  <div class="cards">
+    <div class="card"><span>People covered</span><b>{{ m.people|n }}</b></div>
+    <div class="card"><span>Medicine cost</span><b>{{ m.medicine_cost_rs|rs }}</b></div>
+    <div class="card"><span>Paid from medical fund</span><b>{{ m.funded_rs|rs }}</b></div>
+  </div>
+  {% endfor %}
+  <h3>Doctor's visits</h3>
+  <div class="scroll"><table><thead><tr><th scope="col">Camp</th><th scope="col">Doctor</th><th scope="col">Time</th></tr></thead>
+  <tbody>{% for d in plan.doctor %}<tr><td>{{ d.camp }}</td><td>{{ d.doctor }}</td><td>{{ d.time }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No doctor hours given.</td></tr>{% endfor %}</tbody></table></div>
+
+{% elif current == 'budget' %}
+  <h2>Budget</h2>
+  {{ area_issues('budget') }}
+  <p class="lead">Each fund pays only for its own uses. Money never moves between funds.</p>
+  {% for f in funds %}
+  <div class="row-card">
+    <div class="row-head"><h3>{{ f.name }}</h3><span>{{ f.used|rs }} used of {{ f.total|rs }}</span></div>
+    <div class="bar" role="img" aria-label="{{ f.used|rs }} used, {{ f.unspent|rs }} left">
+      {% for x in f.spent %}<i class="seg {{ loop.cycle('a', 'b') }}" style="width:{{ (x.rs / f.total * 100) if f.total else 0 }}%"></i>{% endfor %}
+    </div>
+    <p class="legend">{% for x in f.spent %}<span class="dot {{ loop.cycle('a', 'b') }}"></span>{{ x.use|capitalize }}: {{ x.rs|rs }} {% endfor %}<span class="dot c"></span>Left: {{ f.unspent|rs }}</p>
+  </div>
+  {% endfor %}
+
+{% elif current == 'shifts' %}
+  <h2>Volunteer shifts</h2>
+  {{ area_issues('shifts') }}
+  <p class="lead">The same roster runs every day of the operation.</p>
+  <div class="scroll"><table><thead><tr><th scope="col">Camp</th>{% for t in slots %}<th scope="col">{{ t }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for c in camps %}<tr><th scope="row">{{ c }}</th>{% for t in slots %}<td>{{ grid.get((c, t), '-') }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  <h3>Doctor's hours</h3>
+  <div class="scroll"><table><thead><tr><th scope="col">Camp</th><th scope="col">Doctor</th><th scope="col">Time</th></tr></thead>
+  <tbody>{% for d in plan.doctor %}<tr><td>{{ d.camp }}</td><td>{{ d.doctor }}</td><td>{{ d.time }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No doctor hours given.</td></tr>{% endfor %}</tbody></table></div>
+
+{% elif current == 'decisions' %}
+  <h2>Decisions and their sources</h2>
+  <p class="lead">Every number the plan uses, with the rule applied and the message it came from.</p>
+  <ol class="list">{% for d in plan.decisions %}<li>{{ d|readable }}</li>{% endfor %}</ol>
+
+{% elif current == 'trace' %}
+  <h2>Trace</h2>
+  <p class="lead">Every model call, numbered. Token counts are the model's own figures. Total: <b>{{ total_tokens|n }}</b> tokens.</p>
+  {% for r in runs %}
+  <section class="row-card">
+    <div class="row-head"><h3>Run {{ r.n }}: {{ r.kind }}</h3><span>{{ r.calls|length }} call{{ 's' if r.calls|length != 1 }} · {{ r.tokens|n }} tokens</span></div>
+    <p class="legend">Areas that called the model: <b>{{ r.calls|map(attribute='area')|unique|join(', ') or 'none' }}</b>
+      {% if r.affected %} · Areas re-planned by code: {{ r.affected|join(', ') }}{% endif %}
+      {% if r.failed %} · <b class="badtext">Model failed, previous plan kept</b>{% endif %}</p>
+    {% for c in r.calls %}
+    <details>
+      <summary><b>#{{ c.n }}</b> · {{ c.model }} · area: {{ c.area }} ·
+        {% if c.tokens %}in {{ c.tokens.input|n }} · out {{ c.tokens.output|n }} · total {{ c.tokens.total|n }}{% else %}no tokens (call failed){% endif %}</summary>
+      <p><b>Why:</b> {{ c.why }}</p>
+      <h4>Input</h4><pre>{{ c.input }}</pre>
+      <h4>Output</h4><pre>{{ c.output }}</pre>
+    </details>
+    {% endfor %}
+  </section>
+  {% endfor %}
+{% endif %}
+{% endif %}
+</main>
+
+<script>
+// Show a notice (not a forced reload) when relief.py saves a new plan, so the reader keeps control.
+(function () {
+  var seen = {{ version|tojson }}, toast = document.getElementById("toast");
+  setInterval(function () {
+    fetch("{{ url_for('api_version') }}").then(function (r) { return r.json(); }).then(function (d) {
+      if (d.version !== seen) { if (!seen) location.reload(); else toast.hidden = false; }
+    }).catch(function () {});
+  }, 3000);
+})();
+</script>
+</body>
+</html>

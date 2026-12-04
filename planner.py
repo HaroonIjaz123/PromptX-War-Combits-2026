@@ -21,6 +21,10 @@ def merge(facts):
             if t == "camp" and num(f.get("capacity")) > 0:
                 f = dict(f, closed=False)  # a camp given a positive capacity is open (a partly closed camp just has less room)
             d = s[t + "s"].setdefault(key(f.get("name")), {})
+            if t == "fund" and num(f.get("add")) and f.get("amount") is None:  # "Rs X more arrived": add to the old total
+                f = dict(f, amount=num(d.get("amount")) + num(f["add"]))
+                s["stale"].append(f"{f.get('name')} total {num(d.get('amount')):,.0f} replaced by {f['amount']:,.0f} ({f.get('msg')})")
+            f = {k: v for k, v in f.items() if k != "add"}
             d.update({k: v for k, v in f.items() if v is not None})
         elif t == "access": s["access"][key(f.get("camp"))] = f
         elif t == "families" and num(f.get("count")) > 0: s["families"].append(f)

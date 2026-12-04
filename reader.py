@@ -12,7 +12,7 @@ household: persons_per_family, women_children_share(0-1)
 operation: days, start(YYYY-MM-DD)
 ration: kg_per_family_day
 price: item("ration_kg"|"bedding_kit"|"medicine_person"), rs
-fund: name, amount, uses[](from "food","shelter","medical","transport"), releases[{date,amount}]
+fund: name, amount(the fund's full total; if a new total is stated use it), add(money added to an existing fund when no new total is stated; negative if taken away), uses[](from "food","shelter","medical","transport"), releases[{date,amount}]
 vehicle: name, count, capacity_kg, rs_per_trip, generator(bool), cold_box(bool), available(bool), max_trips_per_day
 cold_chain: items
 volunteers: count, max_hours

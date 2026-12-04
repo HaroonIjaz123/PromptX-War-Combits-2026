@@ -3,7 +3,7 @@
 import json, os, sys
 from reader import read
 from planner import merge, plan
-from report import write_html, text_trace
+from report import text_trace
 
 # which plan areas a fact type touches (used to report what an update changed)
 AREAS = {"camp": ["shelter", "food", "transport", "shifts"], "access": ["transport", "medical"], "families": ["shelter", "food", "medical", "budget"],
@@ -42,8 +42,7 @@ def main():
     print(t)
     print("=== PLAN\n" + json.dumps(p["summary"]))
     open("out/final.txt", "w", encoding="utf-8").write(t + "\n=== FINAL PLAN\n" + json.dumps(p, indent=1))
-    write_html("out/plan.html", p, trace)
-    print("Saved: out/plan.html and out/final.txt")
+    print("Saved: out/final.txt (plan + trace). Interface: venv/bin/python app.py, then open http://127.0.0.1:5000")
 
 if __name__ == "__main__":
     main()
