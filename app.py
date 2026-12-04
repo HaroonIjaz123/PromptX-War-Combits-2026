@@ -1,11 +1,15 @@
-"""Web interface (Flask). Read-only: it shows the plan and trace that `python3 relief.py <file>` saved in out/.
-Messages are never entered here, so every message still goes through the one command.
+"""Web interface (Flask): shows the plan and trace that `python3 relief.py <file>` saved in out/.
+A file uploaded here is saved and run through that same one command, so every message is handled the same way.
 Run:  venv/bin/python app.py   then open http://127.0.0.1:5000"""
-import json, os, re, time
-from flask import Flask, render_template, redirect, url_for, jsonify, abort
+import json, os, re, shutil, subprocess, sys, threading, time
+from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash
 
 app = Flask(__name__)
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
+app.secret_key = os.urandom(16)                 # only for the one-time result banner
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # message files are small text
+BASE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(BASE, "out")
+RUNNING = threading.Lock()                      # one planner run at a time
 
 AREAS = [("overview", "Overview"), ("shelter", "Shelter"), ("food", "Food"), ("transport", "Transport"),
          ("medical", "Medical"), ("budget", "Budget"), ("shifts", "Shifts"), ("decisions", "Decisions"), ("trace", "Trace")]
@@ -99,9 +103,58 @@ def area(name):
     ctx = build(*data) if data else {}
     return render_template("index.html", areas=AREAS, current=name, has_plan=bool(data), version=version(), **ctx)
 
+@app.route("/upload", methods=["POST"])
+def upload():
+    back = request.form.get("back") or url_for("area", name="overview")
+    f = request.files.get("file")
+    if not f or not f.filename:
+        flash(("bad", "Choose a message file first (drop it on the box or click Browse).")); return redirect(back)
+    if not re.search(r"\.(txt|text|md)$|^[^.]+$", f.filename, re.I):
+        flash(("bad", f"{f.filename} is not a text file. Upload a .txt file with the messages.")); return redirect(back)
+    raw = f.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        flash(("bad", f"{f.filename} is not readable text (expected UTF-8).")); return redirect(back)
+    if not text.strip():
+        flash(("bad", f"{f.filename} is empty. Nothing was changed.")); return redirect(back)
+    if not RUNNING.acquire(blocking=False):
+        flash(("bad", "The planner is already running. Wait for it to finish, then try again.")); return redirect(back)
+    try:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        if request.form.get("mode") == "new_pack" and os.path.exists(os.path.join(OUT, "state.json")):
+            keep = os.path.join(OUT, "archive", stamp)   # the old plan is kept, never deleted
+            os.makedirs(keep, exist_ok=True)
+            for name in ("state.json", "plan.json", "final.txt"):
+                if os.path.exists(os.path.join(OUT, name)): shutil.move(os.path.join(OUT, name), keep)
+        os.makedirs(os.path.join(OUT, "uploads"), exist_ok=True)
+        path = os.path.join(OUT, "uploads", f"{stamp}_{re.sub(r'[^A-Za-z0-9._-]', '_', f.filename)}")
+        open(path, "w", encoding="utf-8").write(text)
+        t0 = time.time()
+        try:  # exactly the one command, on the saved file
+            r = subprocess.run([sys.executable, os.path.join(BASE, "relief.py"), path], cwd=BASE,
+                               capture_output=True, text=True, timeout=150)
+        except subprocess.TimeoutExpired:
+            flash(("bad", "The planner took longer than 150 s and was stopped. The last plan is kept.")); return redirect(back)
+        secs = time.time() - t0
+        out = r.stdout + r.stderr
+        tok = re.findall(r"TOTAL TOKENS for run \d+ \(([^;]+); calls (\[[^\]]*\]).*?\): (\d+)", out)
+        if r.returncode != 0:
+            flash(("bad", (out.strip().splitlines() or ["The planner stopped with an error."])[-1]))
+        elif "already applied" in out:
+            flash(("info", f"{f.filename} was already applied. The plan is unchanged and no model call was made."))
+        elif "MODEL FAILED" in out:
+            flash(("bad", f"The model could not be reached for {f.filename}. The previous plan is kept. Try again."))
+        else:
+            kind, calls, n = tok[-1] if tok else ("run", "[]", "0")
+            flash(("ok", f"{f.filename} applied ({kind}) in {secs:.1f} s · {len(json.loads(calls))} model call(s) · {int(n):,} tokens."))
+    finally:
+        RUNNING.release()
+    return redirect(back)
+
 @app.route("/api/version")
 def api_version():
     return jsonify(version=version())
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)))

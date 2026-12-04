@@ -21,7 +21,10 @@ python3 -m venv venv && venv/bin/pip install -r requirements.txt   # once
 venv/bin/python app.py                                             # open http://127.0.0.1:5000
 ```
 
-Read-only: it shows what `relief.py` saved, so every message still goes through the one command.
+Upload a message file by dragging it onto the box or clicking Browse. Choose **Next message** (update) or **New pack**
+(starts a new plan; the old one is moved to `out/archive/`, never deleted). The page saves the file to `out/uploads/`
+and runs exactly `python3 relief.py <file>` on it, so every message still goes through the one command.
+It shows the time taken, model calls and tokens for that run. Only one run at a time; text files up to 1 MB.
 Design follows usability heuristics: status always visible (last update, runs, tokens, issue count);
 problems first ("Needs attention": rejected messages with the rule broken, warnings, stale, ignored);
 one tab per area with issue badges (recognition, not recall); plain words instead of field names;
@@ -41,6 +44,14 @@ light and dark mode, phone layout.
 | `planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |
 | `report.py` | the printed text trace | no trace in the terminal or in `final.txt` |
 | `app.py` + `templates/` + `static/` | Flask interface: one view per area, alerts, trace panel | judges must read raw text |
+
+## Token use (measured, model's own counts)
+
+- Full run on the sample pack: about **2,060 tokens** in 1 call (was 2,770). Each update: about **590 tokens** (was 740).
+- How: code numbers the messages, so the model returns a message number per fact instead of a quote, and each
+  message's date once instead of per fact. Code attaches the original text and date. Short prompt, minified JSON
+  output, thinking set to minimal, answer length capped. An exact repeat of a message makes no call at all.
+- Time: about 3-8 s for a full run, 1-3 s per update. Worst case with all retries: under 110 s (full) and 57 s (update).
 
 ## Where AI is used, and why only there
 

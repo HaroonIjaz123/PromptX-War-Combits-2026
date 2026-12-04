@@ -39,10 +39,36 @@
 </div>
 
 <main id="main" class="wrap">
+{% with msgs = get_flashed_messages() %}{% for kind, text in msgs %}
+  <div class="alert {{ {'ok': 'okbox', 'bad': 'bad', 'info': 'info'}[kind] }}" role="status">
+    <strong><span aria-hidden="true">{{ {'ok': '✓', 'bad': '✕', 'info': 'i'}[kind] }}</span> {{ {'ok': 'Done', 'bad': 'Not applied', 'info': 'No change'}[kind] }}</strong> {{ text }}
+  </div>
+{% endfor %}{% endwith %}
+
+<form class="upload" id="upload" method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data">
+  <input type="hidden" name="back" value="{{ request.path }}">
+  <label class="drop" id="drop">
+    <input type="file" name="file" id="file" accept=".txt,.text,.md,text/plain" required>
+    <span class="drop-main"><b>Drop a message file here</b> or <u>browse</u></span>
+    <span class="drop-sub" id="picked">Plain text (.txt). Up to 1 MB.</span>
+  </label>
+  <div class="upload-side">
+    {% if has_plan %}
+    <fieldset>
+      <legend class="sr">What is this file?</legend>
+      <label><input type="radio" name="mode" value="message" checked> Next message <small>(update this plan)</small></label>
+      <label><input type="radio" name="mode" value="new_pack"> New pack <small>(start a new plan; old one archived)</small></label>
+    </fieldset>
+    {% else %}<input type="hidden" name="mode" value="new_pack"><p class="muted small">No plan yet: this file starts a new plan.</p>{% endif %}
+    <button type="submit" id="run">Run planner</button>
+    <span class="busy" id="busy" role="status" aria-live="polite"></span>
+  </div>
+</form>
+
 {% if not has_plan %}
   <section class="empty">
     <h2>No plan yet</h2>
-    <p>Run the planner on a message pack in a terminal. This page updates by itself.</p>
+    <p>Upload the message pack above, or run it in a terminal. This page updates by itself.</p>
     <pre>python3 relief.py pack.txt</pre>
   </section>
 {% else %}
@@ -203,12 +229,29 @@
 </main>
 
 <script>
+// Upload: drag-and-drop or browse; confirm before starting a new plan; show progress while the planner runs.
+(function () {
+  var form = document.getElementById("upload"), drop = document.getElementById("drop"), input = document.getElementById("file"),
+      picked = document.getElementById("picked"), run = document.getElementById("run"), busy = document.getElementById("busy");
+  function show() { if (input.files.length) { picked.textContent = "Selected: " + input.files[0].name; drop.classList.add("has"); } }
+  input.addEventListener("change", show);
+  ["dragenter", "dragover"].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (ev) { if (ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; show(); } });
+  form.addEventListener("submit", function (ev) {
+    var mode = form.querySelector("input[name=mode]:checked");
+    if (mode && mode.value === "new_pack" && !confirm("Start a new plan from this pack? The current plan is moved to out/archive, not deleted.")) { ev.preventDefault(); return; }
+    run.disabled = true; run.textContent = "Running…";
+    busy.textContent = "Reading the messages with the model, then planning. Usually under 10 seconds.";
+    window.__submitting = true;
+  });
+})();
 // Show a notice (not a forced reload) when relief.py saves a new plan, so the reader keeps control.
 (function () {
   var seen = {{ version|tojson }}, toast = document.getElementById("toast");
   setInterval(function () {
     fetch("{{ url_for('api_version') }}").then(function (r) { return r.json(); }).then(function (d) {
-      if (d.version !== seen) { if (!seen) location.reload(); else toast.hidden = false; }
+      if (d.version !== seen && !window.__submitting) { if (!seen) location.reload(); else toast.hidden = false; }
     }).catch(function () {});
   }, 3000);
 })();

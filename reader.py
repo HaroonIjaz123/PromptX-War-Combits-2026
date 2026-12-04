@@ -21,7 +21,7 @@ cold_chain: items[]
 volunteers: count,max_hours
 shifts: open,close,shift_hours,min_per_camp (hours 0-23)
 doctor: name,from,until (hours 0-23)
-proposal: what someone will do or wants done, not a fact: ration_days(week 7,month 30),kg,vehicle,trips,camp,people,from_fund,to_fund,pay_for(food|shelter|medical|transport),volunteer_hours,doctor_until,cold_items_without_cold_box
+proposal: what someone will do or wants done, not a fact: ration_days(total days: 2 weeks=14, a month=30),kg,vehicle,trips,camp,people,from_fund,to_fund,pay_for(food|shelter|medical|transport),volunteer_hours,doctor_until,cold_items_without_cold_box
 constraint: any other rule
 irrelevant: not about relief supplies, transport, money, camps, medical or volunteers
 Every message gives at least one fact, old prices and counts too. Same name for the same camp, vehicle or fund.
