@@ -3,6 +3,7 @@ import io
 import os
 import sys
 import tempfile
+import unittest
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,14 +15,6 @@ def docx_bytes(document_xml):
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("word/document.xml", document_xml)
     return output.getvalue()
-
-
-def expect_input_error(filename, data):
-    try:
-        convert_bytes(filename, data)
-    except InputError:
-        return
-    raise AssertionError("expected InputError")
 
 
 def check_docx_text():
@@ -80,37 +73,42 @@ def check_empty_upload_is_not_run():
             assert session.get("_flashes")
 
 
-def check(name, test):
-    try:
-        test()
-    except Exception as error:
-        print(f"FAIL {name}: {type(error).__name__}: {error}")
-        return False
-    print(f"PASS {name}")
-    return True
+class InputFormatTests(unittest.TestCase):
+    def test_text_file_strips_bom_and_whitespace(self):
+        self.assertEqual(convert_bytes("message.txt", b"\xef\xbb\xbf  Families: 10  "), "Families: 10")
+
+    def test_markdown_becomes_plain_text(self):
+        markdown = b"# Relief\n\n- **Families:** 10\n\n| Camp | Places |\n| --- | ---: |\n| Alpha | 20 |"
+        self.assertEqual(
+            convert_bytes("message.md", markdown),
+            "Relief\n\nFamilies: 10\n\nCamp\tPlaces\nAlpha\t20",
+        )
+
+    def test_docx_paragraphs_and_tables_are_extracted(self):
+        check_docx_text()
+
+    def test_empty_file_is_rejected(self):
+        with self.assertRaises(InputError):
+            convert_bytes("empty.txt", b" \n\t")
+
+    def test_invalid_utf8_is_rejected(self):
+        with self.assertRaises(InputError):
+            convert_bytes("bad.txt", b"\xff\xfe")
+
+    def test_malformed_docx_is_rejected(self):
+        with self.assertRaises(InputError):
+            convert_bytes("broken.docx", b"not a zip")
+
+    def test_unsupported_format_is_rejected(self):
+        with self.assertRaises(InputError):
+            convert_bytes("scan.pdf", b"%PDF")
+
+    def test_cli_and_web_upload_convert_markdown(self):
+        check_file_path_and_upload_conversion()
+
+    def test_empty_web_upload_does_not_invoke_planner(self):
+        check_empty_upload_is_not_run()
 
 
-failed = []
-cases = [
-    ("text file strips BOM and whitespace", lambda: (
-        convert_bytes("message.txt", b"\xef\xbb\xbf  Families: 10  ") == "Families: 10"
-    )),
-    ("markdown becomes readable plain text", lambda: (
-        convert_bytes("message.md", b"# Relief\n\n- **Families:** 10\n\n| Camp | Places |\n| --- | ---: |\n| Alpha | 20 |")
-        == "Relief\n\nFamilies: 10\n\nCamp\tPlaces\nAlpha\t20"
-    )),
-    ("docx paragraphs and tables are extracted", check_docx_text),
-    ("empty file is rejected", lambda: expect_input_error("empty.txt", b" \n\t")),
-    ("invalid UTF-8 is rejected", lambda: expect_input_error("bad.txt", b"\xff\xfe")),
-    ("malformed DOCX is rejected", lambda: expect_input_error("broken.docx", b"not a zip")),
-    ("unsupported format is rejected clearly", lambda: expect_input_error("scan.pdf", b"%PDF")),
-    ("CLI file loading and web upload convert Markdown to text", check_file_path_and_upload_conversion),
-    ("empty web upload does not invoke planner", check_empty_upload_is_not_run),
-]
-
-for name, test in cases:
-    if not check(name, test):
-        failed.append(name)
-
-print(f"{len(cases) - len(failed)}/{len(cases)} passed")
-raise SystemExit(1 if failed else 0)
+if __name__ == "__main__":
+    unittest.main()

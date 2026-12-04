@@ -92,12 +92,29 @@ core/                llm.py (model calls, tokens), reader.py (the one AI step), 
 services/            store.py (PostgreSQL), pdf_export.py (Export PDF)
 web/                 templates/, static/ (the interface)
 packs/               sample_pack.txt, practice/change.txt, practice/wrong.txt (message inputs, never read by code as facts)
-tests/               test_edge_cases.py: python3 tests/test_edge_cases.py (22 tests); test_input_formats.py (9 tests)
+tests/               automated tests (see Testing below); edge_cases.py and test_input_formats.py cover input edge cases
 docs/                Plan_and_Solution.pdf (team handout)
 out/                 generated: plan.json, state.json, final.txt (upload this), uploads/, archive/  (not in git)
 ```
 
 Sample run:  `python3 relief.py packs/sample_pack.txt`, then `python3 relief.py packs/practice/change.txt`, then `python3 relief.py packs/practice/wrong.txt`.
+
+## Testing
+
+```bash
+venv/bin/python -m unittest discover -s tests -v
+```
+
+The test suite runs in a sandbox copy (your `out/` plan is never touched; database rows it creates are deleted):
+- `test_unit.py` (16, no model calls): planner edge cases, no pack facts in code, reader, trace and tokens per file,
+  email import (cleaning, dedupe, order, unknown, garbage), database off, PDF, runner safety (missing/empty file,
+  damaged state, model failure keeps the plan).
+- `test_integration.py` (10, 3 model calls): the one command end to end: time limits, calls per file, honest tokens,
+  plan figures and all areas, shelter, funds, change applied, wrong message rejected with rule, repeat, database.
+- `test_ui_selenium.py` (17, headless Chrome): empty state, refused uploads, pack upload, every tab, current tab,
+  change, wrong message, repeat, trace tokens per file, history, Export PDF, drag-and-drop, email upload,
+  update notice after a terminal run, dark mode, New pack cancel/confirm with archive, phone layout.
+- `test_input_formats.py` (9, no model calls): text/Markdown/DOCX conversion, invalid and empty files, and upload handling.
 
 ## How it works
 

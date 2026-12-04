@@ -22,7 +22,7 @@ STOP = {"camp", "camps", "the", "site", "ground", "grounds", "fund", "vehicle", 
 def words(s): return {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", key(s))} - STOP
 
 def same(a, b):
-    """'School camp' = 'Govt Girls School', 'trucks' = 'truck'. One name's words must all appear in the other's."""
+    """'North camp' = 'North Primary School camp', 'trucks' = 'truck'. One name's words must all appear in the other's."""
     a, b = key(a), key(b)
     if not a or not b: return False
     if a == b or a in b or b in a: return True
@@ -166,7 +166,7 @@ def choose_families(s):
     return sorted(fams, key=lambda f: (f.get("_batch", 0), f.get("date") or ""))[-1], rule
 
 def access_for(s, camp_name):
-    """The road-access rule for a camp, matching loose name variants ('BHU' = 'BHU grounds')."""
+    """The road-access rule for a camp, matching loose name variants ('Clinic' = 'Clinic grounds')."""
     k = find(s["access"], camp_name)
     return s["access"].get(k) if k else None
 
