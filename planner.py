@@ -1,15 +1,64 @@
 """Plain code: merge facts, check proposals, do all arithmetic. No model calls."""
-import math, itertools, datetime
+import math, itertools, re
 
 def num(x, d=0):
-    try: return float(x)
-    except (TypeError, ValueError): return d
+    """Numbers may arrive as text from the model: '1,000', 'Rs 2,500', '250 people'."""
+    if isinstance(x, bool): return d
+    if isinstance(x, (int, float)): return float(x)
+    m = re.search(r"-?\d+(?:\.\d+)?", str(x or "").replace(",", ""))
+    return float(m.group()) if m else d
 
 def key(s): return " ".join(str(s or "").split(":")[-1].lower().split())
 
+# generic English words that do not tell two places or vehicles apart
+STOP = {"camp", "camps", "the", "site", "ground", "grounds", "fund", "vehicle", "a", "of", "at", "no"}
+def words(s): return {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", key(s))} - STOP
+
+def same(a, b):
+    """'School camp' = 'Govt Girls School', 'trucks' = 'truck'. One name's words must all appear in the other's."""
+    a, b = key(a), key(b)
+    if not a or not b: return False
+    if a == b or a in b or b in a: return True
+    wa, wb = words(a), words(b)
+    return bool(wa and wb) and (wa <= wb or wb <= wa)
+
+def find(table, name):
+    """Key of the matching entry: exact name first, then a unique loose match."""
+    k = key(name)
+    if k in table: return k
+    hits = [t for t in table if same(t, k)]
+    return hits[0] if len(hits) == 1 else None
+
+NUMS = ("capacity", "count", "persons_per_family", "women_children_share", "days", "kg_per_family_day", "rs", "amount", "add",
+        "capacity_kg", "rs_per_trip", "max_trips_per_day", "max_hours", "open", "close", "shift_hours", "min_per_camp",
+        "from", "until", "ration_days", "kg", "trips", "people", "volunteer_hours", "doctor_until")
+BOOLS = ("closed", "separate_women_children", "generator", "cold_box", "available", "cold_items_without_cold_box")
+LISTS = ("only_vehicles", "uses", "items")
+
+def clean(f):
+    """Put model output into one shape so arithmetic never sees text, and 'false' never counts as true."""
+    f = dict(f)
+    for k in NUMS:
+        if k in f and f[k] is not None:
+            f[k] = num(f[k], None)
+    for k in BOOLS:
+        if isinstance(f.get(k), str):
+            f[k] = {"true": True, "yes": True, "haan": True, "false": False, "no": False, "nahi": False}.get(f[k].strip().lower())
+    for k in LISTS:
+        if isinstance(f.get(k), str):
+            f[k] = [x.strip() for x in re.split(r",|/| and ", f[k]) if x.strip()]
+        elif k in f and not isinstance(f[k], list):
+            f[k] = []
+    if "uses" in f: f["uses"] = [str(u).lower() for u in f["uses"]]
+    if "releases" in f and not isinstance(f["releases"], list): f["releases"] = []
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(f.get("date") or "")): f["date"] = None
+    if num(f.get("women_children_share")) > 1: f["women_children_share"] = f["women_children_share"] / 100  # "70" means 70%
+    return f
+
 def merge(facts):
     s = {"camps": {}, "access": {}, "funds": {}, "vehicles": {}, "prices": {}, "families": [], "cfg": {},
-         "constraints": [], "ignored": [], "proposals": [], "stale": [], "why": {}}
+         "constraints": [], "ignored": [], "proposals": [], "stale": [], "why": {}, "doctors": {}, "cold_chain": []}
+    facts = [clean(f) for f in facts if isinstance(f, dict) and f.get("type")]
     def put(k, v, f):
         if v is None: return
         if k in s["cfg"] and s["cfg"][k] != v:
@@ -20,7 +69,8 @@ def merge(facts):
         if t in ("camp", "vehicle", "fund"):
             if t == "camp" and num(f.get("capacity")) > 0:
                 f = dict(f, closed=False)  # a camp given a positive capacity is open (a partly closed camp just has less room)
-            d = s[t + "s"].setdefault(key(f.get("name")), {})
+            table = s[t + "s"]
+            d = table.setdefault(find(table, f.get("name")) or key(f.get("name")), {})
             if t == "fund" and num(f.get("add")) and f.get("amount") is None:  # "Rs X more arrived": add to the old total
                 f = dict(f, amount=num(d.get("amount")) + num(f["add"]))
                 s["stale"].append(f"{f.get('name')} total {num(d.get('amount')):,.0f} replaced by {f['amount']:,.0f} ({f.get('msg')})")
@@ -42,13 +92,19 @@ def merge(facts):
             put("volunteers", f.get("count"), f); put("max_hours", f.get("max_hours"), f)
         elif t == "shifts":
             for k in ("open", "close", "shift_hours", "min_per_camp"): put(k, f.get(k), f)
-        elif t == "doctor":
-            put("doctor", f.get("name"), f); put("doctor_from", f.get("from"), f); put("doctor_until", f.get("until"), f)
+        elif t == "doctor":  # several doctors can each have their own hours
+            d = s["doctors"].setdefault(key(f.get("name")) or "doctor", {})  # people: exact names only
+            if d.get("until") is not None and f.get("until") is not None and d["until"] != f["until"]:
+                s["stale"].append(f"{f.get('name') or 'doctor'} hours until {d['until']:g}:00 replaced by {f['until']:g}:00 ({f.get('msg')})")
+            d.update({k: v for k, v in f.items() if v is not None})
         elif t == "count_rule":  # tolerate a misnamed field: take the first value that is a known rule word
             put("count_rule", next((str(v).lower() for v in [f.get("pick")] + list(f.values())
                                     if str(v).lower() in ("higher", "lower", "latest")), None), f)
         elif t == "proposal": s["proposals"].append(f)
-        elif t in ("constraint", "cold_chain"): s["constraints"].append(f.get("text") or f"Cold chain: {f.get('items')} ({f.get('msg')})")
+        elif t == "cold_chain":
+            s["cold_chain"].append(f)
+            s["constraints"].append(f"Cold chain (enforced in transport): {', '.join(map(str, f.get('items') or []))} ({f.get('msg')})")
+        elif t == "constraint": s["constraints"].append(f.get("text") or f.get("msg"))
         elif t == "irrelevant": s["ignored"].append(f"{f.get('msg')}: {f.get('reason')}")
     return s
 
@@ -61,6 +117,11 @@ def choose_families(s):
     if rule == "lower": return min(fams, key=lambda f: num(f["count"])), rule
     return sorted(fams, key=lambda f: (f.get("_batch", 0), f.get("date") or ""))[-1], rule
 
+def access_for(s, camp_name):
+    """The road-access rule for a camp, matching loose name variants ('BHU' = 'BHU grounds')."""
+    k = find(s["access"], camp_name)
+    return s["access"].get(k) if k else None
+
 def check_proposals(s):
     """A proposal never changes facts. Name the rule it breaks."""
     out, c = [], s["cfg"]
@@ -69,25 +130,35 @@ def check_proposals(s):
         if not num(p.get("kg")) and num(p.get("ration_days")):
             fam = num(choose_families(s)[0]["count"])
             p = dict(p, kg=fam * num(c.get("kg_per_family_day")) * num(p["ration_days"]))
-        v = s["vehicles"].get(key(p.get("vehicle")))
-        if v is None:
-            v = next((x for k, x in s["vehicles"].items() if p.get("vehicle") and key(p["vehicle"]) in k), None)
-        trips = num(p.get("trips"), 1)
+        vk = find(s["vehicles"], p.get("vehicle")) if p.get("vehicle") else None
+        v = s["vehicles"].get(vk) if vk else None
+        trips = num(p.get("trips"), 1) or 1
         if v and num(p.get("kg")) > num(v.get("capacity_kg")) * trips > 0:
-            bad.append(f"VEHICLE WEIGHT LIMIT: {num(p['kg']):,.0f} kg in {trips:g} trip(s), limit {v.get('capacity_kg')} kg per trip "
+            bad.append(f"VEHICLE WEIGHT LIMIT: {num(p['kg']):,.0f} kg in {trips:g} trip(s), limit {v.get('capacity_kg'):g} kg per trip "
                        f"(source: {v.get('msg')})")
-        if p.get("from_fund") and p.get("to_fund") and key(p["from_fund"]) != key(p["to_fund"]):
+        if v and v.get("available") is False:
+            bad.append(f"VEHICLE NOT AVAILABLE: {v.get('name')} (source: {v.get('msg')})")
+        if p.get("from_fund") and p.get("to_fund") and not same(p["from_fund"], p["to_fund"]):
             bad.append("RESTRICTED FUNDS: money must not move between donor funds (each fund pays only its stated uses)")
-        camp = s["camps"].get(key(p.get("camp")))
-        if camp and num(p.get("people")) > num(camp.get("capacity")):
-            bad.append(f"CAMP CAPACITY: {p['people']} people, capacity {camp.get('capacity')} (source: {camp.get('msg')})")
-        acc = s["access"].get(key(p.get("camp")))
-        if acc and p.get("vehicle") and not any(key(p["vehicle"]) in key(a) or key(a) in key(p["vehicle"]) for a in acc.get("only_vehicles", [])):
-            bad.append(f"ROAD ACCESS: {p['vehicle']} cannot reach {p.get('camp')} ({acc.get('msg')})")
+        fk = find(s["funds"], p.get("from_fund")) if p.get("from_fund") else None
+        fund = s["funds"].get(fk) if fk else None
+        if fund and p.get("pay_for") and str(p["pay_for"]).lower() not in fund.get("uses", []):
+            bad.append(f"RESTRICTED FUNDS: {fund.get('name')} pays only for {', '.join(fund.get('uses', []))}, not {p['pay_for']} "
+                       f"(source: {fund.get('msg')})")
+        ck = find(s["camps"], p.get("camp")) if p.get("camp") else None
+        camp = s["camps"].get(ck) if ck else None
+        if camp and camp.get("closed"):
+            bad.append(f"CAMP CLOSED: {camp.get('name')} (source: {camp.get('msg')})")
+        elif camp and num(p.get("people")) > num(camp.get("capacity")):
+            bad.append(f"CAMP CAPACITY: {p['people']:g} people, capacity {camp.get('capacity'):g} (source: {camp.get('msg')})")
+        acc = access_for(s, p.get("camp")) if p.get("camp") else None
+        if acc and p.get("vehicle") and not any(same(p["vehicle"], a) for a in acc.get("only_vehicles", [])):
+            bad.append(f"ROAD ACCESS: {p['vehicle']} cannot reach {p.get('camp')} (source: {acc.get('msg')})")
         if num(p.get("volunteer_hours")) > num(c.get("max_hours"), 24):
-            bad.append(f"VOLUNTEER HOURS: maximum {c.get('max_hours')} per day (source: {s['why'].get('max_hours')})")
-        if num(p.get("doctor_until")) > num(c.get("doctor_until"), 24):
-            bad.append(f"DOCTOR HOURS: available only until {c.get('doctor_until')}:00 (source: {s['why'].get('doctor_until')})")
+            bad.append(f"VOLUNTEER HOURS: maximum {c.get('max_hours'):g} per day (source: {s['why'].get('max_hours')})")
+        latest = max((d for d in s["doctors"].values() if d.get("until") is not None), key=lambda d: d["until"], default=None)
+        if latest and num(p.get("doctor_until")) > latest["until"]:
+            bad.append(f"DOCTOR HOURS: available only until {latest['until']:g}:00 (source: {latest.get('msg')})")
         if p.get("cold_items_without_cold_box"):
             src = next((f for f in s["constraints"] if "cold" in str(f).lower()), "cold-chain rule")
             bad.append(f"COLD CHAIN: these items need a powered cold box for the whole trip (source: {src})")
@@ -165,10 +236,11 @@ def plan(s):
             for i in range(int(num(v.get("count"), 1)) or 1):
                 fleet.append(dict(v, id=f"{v.get('name')} #{i+1}"))
     def reach(camp):
-        a = s["access"].get(key(camp["name"]))
+        a = access_for(s, camp["name"])
         if a is None: return fleet
-        names = [key(n) for n in a.get("only_vehicles", [])]
-        return [v for v in fleet if any(n in key(v["name"]) or key(v["name"]) in n for n in names)]
+        return [v for v in fleet if any(same(n, v["name"]) for n in a.get("only_vehicles", []))]
+    if any(v.get("max_trips_per_day") is None for v in fleet):
+        decide.append("Trips per day: no message limits them, so each vehicle is planned for at most 1 trip a day (the safe choice)")
     trips, used = [], {}
     def free(v, d): return used.get((v["id"], d), 0) < int(num(v.get("max_trips_per_day"), 1))
     def send(camp, kg, cargo, options):
@@ -186,17 +258,24 @@ def plan(s):
                               "kg": round(load), "rs": num(v.get("rs_per_trip"))})
             d += 1
         if kg > 0.5: warn.append(f"TRANSPORT SHORTFALL: {kg:.0f} kg of {cargo} cannot reach {camp['name']}")
-    # medicines first: only a vehicle with generator and cold box
+    # medicines first: when a message names cold-chain items, they travel only in a vehicle with generator (and cold box)
     cold = [v for v in fleet if v.get("generator") and v.get("cold_box")] or [v for v in fleet if v.get("generator")]
-    for x in camps:
+    for x in camps if s["cold_chain"] else []:
         ok = [v for v in reach(x) if v in cold]
-        if ok:
-            v = min(ok, key=lambda v: num(v.get("rs_per_trip")))
-            used[(v["id"], 1)] = used.get((v["id"], 1), 0) + (1 if free(v, 1) else 0)
-            trips.append({"day": 1, "vehicle": v["id"], "camp": x["name"], "cargo": "medicines (cold box, powered)", "kg": 0, "rs": num(v.get("rs_per_trip"))})
+        slot = next(((v, d) for d in range(1, days + 1) for v in sorted(ok, key=lambda v: num(v.get("rs_per_trip"))) if free(v, d)), None)
+        if slot:
+            v, d = slot
+            used[(v["id"], d)] = used.get((v["id"], d), 0) + 1
+            trips.append({"day": d, "vehicle": v["id"], "camp": x["name"], "cargo": "cold-chain medicines (powered cold box)", "kg": 0,
+                          "rs": num(v.get("rs_per_trip"))})
+        elif ok:
+            warn.append(f"MEDICINE TRANSPORT SHORTFALL: the cold-box vehicle has no free trip left for {x['name']} within {days} days")
+        elif not cold:
+            warn.append(f"MEDICINE ACCESS CONFLICT at {x['name']}: cold-chain medicines need a powered cold-box vehicle and the fleet has none "
+                        f"({s['cold_chain'][0].get('msg')}). Decision: keep them at the nearest clinic with power; flag for the coordinator")
         else:
             hub = next((y["name"] for y in camps if any(v in cold for v in reach(y))), "none")
-            acc = (s["access"].get(key(x["name"])) or {}).get("msg", "no access message")
+            acc = (access_for(s, x["name"]) or {}).get("msg", "no access message")
             warn.append(f"MEDICINE ACCESS CONFLICT at {x['name']}: cold-chain medicines need a powered cold-box vehicle, but none can reach it "
                         f"(access: {acc}). Decision: cold-chain medicines stay in the powered vehicle's cold box at {hub}; "
                         f"{x['name']} patients who need them are treated at {hub} during the doctor's hours; other medicine goes by an allowed vehicle")
@@ -211,25 +290,40 @@ def plan(s):
     if kits < fam: warn.append(f"BEDDING SHORTFALL: {fam - kits} families get no kit")
 
     # volunteer shifts and doctor
-    op, cl, sh = int(need("open")), int(need("close")), int(need("shift_hours"))
+    op, cl, sh = need("open"), need("close"), need("shift_hours")
     mn = int(need("min_per_camp")); vols = int(need("volunteers")); mh = need("max_hours") or 24
-    if sh > mh: warn.append(f"SHIFT RULE: {sh} h shift exceeds {mh} h limit ({s['why'].get('max_hours')})")
-    slots = [(h, min(h + sh, cl)) for h in range(op, cl, sh)] if sh > 0 and cl > op else []
-    shifts, n = [], 1
+    if 0 < cl <= op: warn.append(f"SHIFT HOURS: camps close ({cl:g}:00) before they open ({op:g}:00); no shifts planned, check the message")
+    if sh > mh: warn.append(f"SHIFT RULE: {sh:g} h shift exceeds the {mh:g} h limit ({s['why'].get('max_hours')}); shifts cannot be staffed legally")
+    hm = lambda h: f"{int(h):02d}:{int(round(h % 1 * 60)):02d}"
+    slots, h = [], op
+    while sh > 0 and h < cl:
+        slots.append((h, min(h + sh, cl))); h += sh
+    # each volunteer may take as many shifts a day as the hours limit allows; shifts never overlap
+    per_vol = max(1, int(mh // sh)) if 0 < sh <= mh else 1
+    load = {f"V{i}": 0 for i in range(1, vols + 1)}
+    if per_vol > 1 and vols < mn * len(camps) * len(slots):
+        decide.append(f"Volunteers short for one shift each, so some work up to {per_vol} shifts ({per_vol * sh:g} h), within the {mh:g} h limit")
+    shifts = []
     for a, b in slots:
         for x in camps:
-            ids = []
-            while len(ids) < mn and n <= vols: ids.append(f"V{n}"); n += 1
-            if len(ids) < mn: warn.append(f"VOLUNTEER SHORTFALL: {x['name']} {a}:00 needs {mn}, has {len(ids)}")
-            shifts.append({"camp": x["name"], "time": f"{a:02d}:00-{b:02d}:00", "volunteers": ", ".join(ids)})
+            ids = sorted((v for v in load if load[v] < per_vol), key=lambda v: (load[v], int(v[1:])))[:mn]
+            for v in ids: load[v] += 1
+            if len(ids) < mn: warn.append(f"VOLUNTEER SHORTFALL: {x['name']} {hm(a)} needs {mn}, has {len(ids)}")
+            shifts.append({"camp": x["name"], "time": f"{hm(a)}-{hm(b)}", "volunteers": ", ".join(ids)})
+    # doctors: camps shared out among doctors; each doctor's hours split across their camps, inside camp opening hours
     doctor = []
-    if c.get("doctor_until") is not None and camps:
-        start, end = max(num(c.get("doctor_from"), op), op) * 60, min(num(c["doctor_until"]), cl) * 60
-        step = (end - start) / len(camps)
-        hm = lambda m: f"{int(m//60):02d}:{int(m%60):02d}"
-        doctor = [{"camp": x["name"], "doctor": c.get("doctor"), "time": f"{hm(start+i*step)}-{hm(start+(i+1)*step)}"} for i, x in enumerate(camps)]
-    else:
-        warn.append("No doctor hours found")
+    docs = [d for d in s["doctors"].values() if d.get("until") is not None]
+    for i, d in enumerate(docs):
+        mine = camps[i::len(docs)]
+        start = max(num(d.get("from"), op), op)
+        decide.append(f"Doctor {d.get('name') or ''}: available until {d['until']:g}:00 (source: {d.get('msg')})")
+        end = min(d["until"], cl) if cl else d["until"]
+        if end <= start:
+            warn.append(f"DOCTOR HOURS: {d.get('name') or 'doctor'} is available {start:g}:00-{end:g}:00, outside camp hours ({d.get('msg')})"); continue
+        step = (end - start) / max(len(mine), 1)
+        doctor += [{"camp": x["name"], "doctor": d.get("name") or "doctor", "time": f"{hm(start + j * step)}-{hm(start + (j + 1) * step)}"}
+                   for j, x in enumerate(mine)]
+    if not docs: warn.append("No doctor hours found")
 
     return {"summary": {"families": fam, "people": people, "days": days, "ration_kg": round(ration_kg),
                         "camp_capacity": cap, "bedding_kits": kits, "trips": len(trips), "transport_rs": tcost},

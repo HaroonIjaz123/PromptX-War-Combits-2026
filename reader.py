@@ -18,7 +18,7 @@ cold_chain: items
 volunteers: count, max_hours
 shifts: open(0-23), close(0-23), shift_hours, min_per_camp
 doctor: name, from(0-23), until(0-23)
-proposal: summary, ration_days(days of rations to carry; a week is 7, a month is 30), kg, vehicle, trips, camp, people, from_fund, to_fund, volunteer_hours, doctor_until, cold_items_without_cold_box(bool)
+proposal: summary, ration_days(days of rations to carry; a week is 7, a month is 30), kg, vehicle, trips, camp, people, from_fund, to_fund, pay_for(use the money would pay for: "food","shelter","medical" or "transport"), volunteer_hours, doctor_until, cold_items_without_cold_box(bool)
 constraint: area, text   (any rule that fits no type above)
 irrelevant: reason
 A proposal is someone saying what they will do or want done; it is NOT a changed fact.
@@ -35,12 +35,12 @@ def incomplete(out):
     return [f"{f.get('type')}: {f.get('msg')} (missing {k})" for f in out.get("facts", []) if isinstance(f, dict)
             for k in REQUIRED.get(f.get("type"), []) if f.get(k) in (None, "", [])]
 
-def read(text, known, trace):
+def read(text, known, trace, timeout=25):
     import datetime
     prompt = f"{SCHEMA}\nIf no year is written use {datetime.date.today().year}.\nNames already used: {known}\nMESSAGES:\n{text}"
     why = ("messages are free text in English and Roman Urdu; only a language model can turn unseen wording into typed facts. "
            "One call reads the whole input; all arithmetic and rule checks are plain code.")
-    out = call_json(prompt, "reading", trace, why, incomplete)
+    out = call_json(prompt, "reading", trace, why, incomplete, timeout=timeout)
     if out is None:
         return None
     return [f for f in out["facts"] if isinstance(f, dict) and f.get("type")]

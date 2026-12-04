@@ -2,13 +2,14 @@
 import json, os, time, urllib.request, urllib.error
 
 def load_env():
-    if os.path.exists(".env"):
-        for line in open(".env", encoding="utf-8"):
+    env = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if os.path.exists(env):
+        for line in open(env, encoding="utf-8"):
             k, sep, v = line.strip().partition("=")
             if sep and not k.startswith("#"):
                 os.environ.setdefault(k, v.strip().strip('"'))
 
-def call_json(prompt, area, trace, why="", check=None, budget=3):
+def call_json(prompt, area, trace, why="", check=None, budget=3, timeout=25):
     """Return parsed JSON, or None if every attempt fails.
     check(out) lists problems; if any, try the backup model once and keep the better answer."""
     best = None
@@ -29,7 +30,7 @@ def call_json(prompt, area, trace, why="", check=None, budget=3):
             json.dumps(body).encode(),
             {"Content-Type": "application/json", "x-goog-api-key": os.environ.get("GEMINI_API_KEY", "")})
         try:
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.load(r)
             u = data.get("usageMetadata", {})
             rec["tokens"] = {"input": u.get("promptTokenCount", 0), "output": u.get("candidatesTokenCount", 0),
