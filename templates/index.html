@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relief Plan · {{ dict(areas)[current] }}</title>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem("relief-theme");
+    document.documentElement.dataset.theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  } catch (error) {
+    document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+})();
+</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -11,12 +21,16 @@
 
 <header class="top">
   <div class="wrap top-row">
-    <div>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">✦</span>
+      <div>
       <h1>Flood Relief Plan</h1>
       {% if has_plan %}
       <p class="meta">Updated {{ updated }} · {{ runs|length }} run{{ 's' if runs|length != 1 }} · {{ total_tokens|n }} tokens · model {{ model }} · data from {{ source }}</p>
       {% endif %}
+      </div>
     </div>
+    <div class="top-actions">
     {% if has_plan %}
       {% if counts.overview %}
       <a class="pill warn" href="{{ url_for('area', name='overview') }}#attention"><span aria-hidden="true">!</span> {{ counts.overview }} need{{ 's' if counts.overview == 1 }} attention</a>
@@ -25,21 +39,36 @@
       {% endif %}
       <a class="btn" href="{{ url_for('export_pdf') }}" download><span aria-hidden="true">⤓</span> Export PDF</a>
     {% endif %}
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">
+        <span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Dark mode</span>
+      </button>
+    </div>
   </div>
-  <nav class="wrap tabs" aria-label="Plan areas">
-    {% for key, label in areas %}
-    <a href="{{ url_for('area', name=key) }}" {% if key == current %}aria-current="page"{% endif %}>
-      {{ label }}{% if has_plan and key not in ('overview', 'trace', 'decisions', 'history') and counts[key] %} <span class="badge" aria-label="{{ counts[key] }} issues">{{ counts[key] }}</span>{% endif %}
-    </a>
-    {% endfor %}
-  </nav>
 </header>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden>
   A new message was processed. <button type="button" onclick="location.reload()">Show updated plan</button>
 </div>
 
-<main id="main" class="wrap">
+<div class="wrap workspace">
+  <aside class="sidebar">
+    <p class="sidebar-label">WORKSPACE</p>
+    <nav class="tabs" aria-label="Plan areas">
+      {% for key, label in areas %}
+      <a href="{{ url_for('area', name=key) }}" {% if key == current %}aria-current="page"{% endif %}>
+        <span class="nav-icon" aria-hidden="true">{% if key == 'overview' %}▦{% elif key == 'shelter' %}⌂{% elif key == 'food' %}◉{% elif key == 'transport' %}➜{% elif key == 'medical' %}✚{% elif key == 'budget' %}₹{% elif key == 'shifts' %}◷{% elif key == 'decisions' %}✓{% elif key == 'history' %}◷{% else %}⌁{% endif %}</span>
+        <span class="nav-label">{{ label }}</span>
+        {% if has_plan and key not in ('overview', 'trace', 'decisions', 'history') and counts[key] %}<span class="badge" aria-label="{{ counts[key] }} issues">{{ counts[key] }}</span>{% endif %}
+      </a>
+      {% endfor %}
+    </nav>
+    <div class="sidebar-note">
+      <span class="monitor-dot" aria-hidden="true"></span>
+      <div><strong>Plan monitor</strong><span>Changes checked automatically</span></div>
+    </div>
+  </aside>
+
+<main id="main" class="content">
 {% with msgs = get_flashed_messages() %}{% for kind, text in msgs %}
   <div class="alert {{ {'ok': 'okbox', 'bad': 'bad', 'info': 'info'}[kind] }}" role="status">
     <strong><span aria-hidden="true">{{ {'ok': '✓', 'bad': '✕', 'info': 'i'}[kind] }}</span> {{ {'ok': 'Done', 'bad': 'Not applied', 'info': 'No change'}[kind] }}</strong> {{ text }}
@@ -65,9 +94,10 @@
     <span class="busy" id="busy" role="status" aria-live="polite"></span>
   </div>
 </form>
-
 {% if not has_plan %}
   <section class="empty">
+    <span class="empty-mark" aria-hidden="true">✦</span>
+    <p class="eyebrow">RELIEF OPERATIONS</p>
     <h2>No plan yet</h2>
     <p>Upload the message pack above, or run it in a terminal. This page updates by itself.</p>
     <pre>python3 relief.py pack.txt</pre>
@@ -81,17 +111,36 @@
 {% endmacro %}
 
 {% if current == 'overview' %}
+  <section class="overview-hero">
+    <div>
+      <p class="eyebrow">OPERATIONS OVERVIEW</p>
+      <h2>Relief, at a glance.</h2>
+      <p>A clear snapshot of people, supplies, shelter and transport across your response.</p>
+    </div>
+    {% if counts.overview %}
+    <a class="hero-status needs-attention" href="#attention">
+      <span class="status-mark" aria-hidden="true">!</span>
+      <span><strong>{{ counts.overview }} item{{ 's' if counts.overview != 1 }} to review</strong><small>See what needs attention</small></span>
+      <span class="status-arrow" aria-hidden="true">↗</span>
+    </a>
+    {% else %}
+    <div class="hero-status all-clear">
+      <span class="status-mark" aria-hidden="true">✓</span>
+      <span><strong>All checks clear</strong><small>No outstanding issues</small></span>
+    </div>
+    {% endif %}
+  </section>
   <section aria-labelledby="k">
     <h2 id="k" class="sr">Key numbers</h2>
     <div class="cards">
-      <div class="card"><span>Families</span><b>{{ s.families|n }}</b></div>
-      <div class="card"><span>People</span><b>{{ s.people|n }}</b></div>
-      <div class="card"><span>Days</span><b>{{ s.days }}</b></div>
-      <div class="card"><span>Rations</span><b>{{ s.ration_kg|n }} <small>kg</small></b></div>
-      <div class="card"><span>Camp places</span><b>{{ s.camp_capacity|n }}</b></div>
-      <div class="card"><span>Bedding kits</span><b>{{ s.bedding_kits|n }}</b></div>
-      <div class="card"><span>Vehicle trips</span><b>{{ s.trips }}</b></div>
-      <div class="card"><span>Transport cost</span><b>{{ s.transport_rs|rs }}</b></div>
+      <div class="card metric-families"><span>Families</span><b>{{ s.families|n }}</b></div>
+      <div class="card metric-people"><span>People supported</span><b>{{ s.people|n }}</b></div>
+      <div class="card metric-days"><span>Operation length</span><b>{{ s.days }} <small>days</small></b></div>
+      <div class="card metric-rations"><span>Rations allocated</span><b>{{ s.ration_kg|n }} <small>kg</small></b></div>
+      <div class="card metric-shelter"><span>Camp places</span><b>{{ s.camp_capacity|n }}</b></div>
+      <div class="card metric-bedding"><span>Bedding kits</span><b>{{ s.bedding_kits|n }}</b></div>
+      <div class="card metric-trips"><span>Vehicle trips</span><b>{{ s.trips }}</b></div>
+      <div class="card metric-cost"><span>Transport cost</span><b>{{ s.transport_rs|rs }}</b></div>
     </div>
   </section>
 
@@ -238,6 +287,7 @@
 {% endif %}
 {% endif %}
 </main>
+</div>
 
 <script>
 // Upload: drag-and-drop or browse; confirm before starting a new plan; show progress while the planner runs.
@@ -260,6 +310,23 @@
 // Show a notice (not a forced reload) when relief.py saves a new plan, so the reader keeps control.
 (function () {
   var seen = {{ version|tojson }}, toast = document.getElementById("toast");
+  var themeButton = document.getElementById("theme-toggle");
+  var themeLabel = themeButton.querySelector(".theme-label");
+  var themeIcon = themeButton.querySelector(".theme-icon");
+  function updateThemeButton() {
+    var dark = document.documentElement.dataset.theme === "dark";
+    themeButton.setAttribute("aria-pressed", String(dark));
+    themeButton.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+    themeLabel.textContent = dark ? "Light mode" : "Dark mode";
+    themeIcon.textContent = dark ? "☀" : "☾";
+  }
+  updateThemeButton();
+  themeButton.addEventListener("click", function () {
+    var theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("relief-theme", theme); } catch (error) {}
+    updateThemeButton();
+  });
   setInterval(function () {
     fetch("{{ url_for('api_version') }}").then(function (r) { return r.json(); }).then(function (d) {
       if (d.version !== seen && !window.__submitting) { if (!seen) location.reload(); else toast.hidden = false; }
