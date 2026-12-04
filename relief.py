@@ -14,7 +14,7 @@ def main():
     if os.path.exists("out/state.json"):
         state = json.load(open("out/state.json", encoding="utf-8"))
     trace, before = state["trace"], len(state["trace"]["calls"])
-    known = sorted({f"{f['type']}:{f.get('name') or f.get('camp')}" for f in state["facts"] if f["type"] in ("camp", "vehicle", "fund")})
+    known = {t: sorted({str(f.get("name")) for f in state["facts"] if f["type"] == t}) for t in ("camp", "vehicle", "fund")}
     facts = read(text, known, trace)
     state["batch"] += 1
     trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]]])

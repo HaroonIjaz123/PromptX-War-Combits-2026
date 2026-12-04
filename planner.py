@@ -5,7 +5,7 @@ def num(x, d=0):
     try: return float(x)
     except (TypeError, ValueError): return d
 
-def key(s): return " ".join(str(s or "").lower().split())
+def key(s): return " ".join(str(s or "").split(":")[-1].lower().split())
 
 def merge(facts):
     s = {"camps": {}, "access": {}, "funds": {}, "vehicles": {}, "prices": {}, "families": [], "cfg": {},
@@ -48,6 +48,9 @@ def check_proposals(s):
     out, c = [], s["cfg"]
     for p in s["proposals"]:
         bad = []
+        if not num(p.get("kg")) and num(p.get("ration_days")):
+            fam = max((num(f["count"]) for f in s["families"]), default=0)
+            p = dict(p, kg=fam * num(c.get("kg_per_family_day")) * num(p["ration_days"]))
         v = s["vehicles"].get(key(p.get("vehicle")))
         if v is None:
             v = next((x for k, x in s["vehicles"].items() if p.get("vehicle") and key(p["vehicle"]) in k), None)
