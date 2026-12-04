@@ -102,3 +102,7 @@ pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); bord
 .upload button:disabled { opacity: .6; cursor: progress; }
 .busy { font-size: .85rem; color: var(--muted); }
 .alert.okbox { background: var(--ok-bg); border-color: var(--ok); } .alert.okbox strong { color: var(--ok); }
+.btn { display: inline-flex; gap: 6px; align-items: center; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line);
+       background: var(--panel); color: var(--text); text-decoration: none; font-weight: 600; font-size: .9rem; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.top-row > div:last-child, .top-row { gap: 10px; }

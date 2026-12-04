@@ -1,7 +1,23 @@
 {
   "version": "0.0.1",
   "configurations": [
-    {"name": "relief-ui", "runtimeExecutable": "venv/bin/python", "runtimeArgs": ["app.py"], "port": 5000},
-    {"name": "relief-ui-test", "runtimeExecutable": "env", "runtimeArgs": ["PORT=5001", "venv/bin/python", "app.py"], "port": 5001}
+    {
+      "name": "relief-ui",
+      "runtimeExecutable": "venv/bin/python",
+      "runtimeArgs": [
+        "app.py"
+      ],
+      "port": 5000
+    },
+    {
+      "name": "relief-ui-test",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=5001",
+        "venv/bin/python",
+        "app.py"
+      ],
+      "port": 5001
+    }
   ]
 }

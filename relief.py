@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """One command for every message:  python3 relief.py messages.txt"""
-import hashlib, json, os, sys
+import hashlib, json, os, sys, time
+BASE = os.path.dirname(os.path.abspath(__file__))
+VENV = os.path.join(BASE, "venv", "bin", "python")
+# Same one command (python3 relief.py <file>), but use the project's venv when it exists: it has the PostgreSQL driver.
+if os.path.exists(VENV) and os.path.realpath(sys.prefix) != os.path.realpath(os.path.join(BASE, "venv")):
+    os.execv(VENV, [VENV, os.path.abspath(__file__)] + sys.argv[1:])
 from reader import read
 from planner import merge, plan
 from report import text_trace
@@ -11,7 +16,6 @@ AREAS = {"camp": ["shelter", "food", "transport", "shifts"], "access": ["transpo
          "price": ["budget", "food", "medical", "shelter"], "fund": ["budget"], "vehicle": ["transport", "budget"],
          "cold_chain": ["medical", "transport"], "volunteers": ["shifts"], "shifts": ["shifts"], "doctor": ["medical", "shifts"],
          "proposal": [], "irrelevant": [], "constraint": ["other"]}
-BASE = os.path.dirname(os.path.abspath(__file__))
 
 def save(path, text):
     """Write to a temp file, then swap it in, so the interface never reads a half-written file."""
@@ -19,6 +23,7 @@ def save(path, text):
     os.replace(path + ".tmp", path)
 
 def main():
+    t0, status = time.time(), None
     if len(sys.argv) != 2:
         sys.exit("usage: python3 relief.py <message-file>")
     try:
@@ -48,6 +53,7 @@ def main():
         state["batch"] += 1
         affected = sorted({a for f in facts or [] for a in AREAS.get(f.get("type"), ["other"])})
         trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]], affected])
+        status = "model failed" if facts is None else "applied"
         if facts is None:
             print("MODEL FAILED: previous plan kept. Run the same command again.")
         else:
@@ -59,6 +65,7 @@ def main():
         if added:  # undo only what this run added
             state["facts"] = [f for f in state["facts"] if f.get("_batch") != state["batch"]]
             state["done"].remove(digest)
+        status = "bad model output"
         print(f"BAD MODEL OUTPUT ({type(err).__name__}: {err}): this message was not applied.")
         try:
             p = plan(merge(state["facts"]))
@@ -72,6 +79,9 @@ def main():
     print(t)
     print("=== PLAN\n" + json.dumps(p["summary"]))
     save("out/final.txt", t + "\n=== FINAL PLAN\n" + json.dumps(p, indent=1))
+    if status:  # a new run happened (not a repeated message): also keep it in PostgreSQL
+        import store
+        print(store.save_run(state, p, os.path.basename(sys.argv[1]), text, status, round(time.time() - t0, 2)))
     print("Saved: out/final.txt (plan + trace). Interface: venv/bin/python app.py, then open http://127.0.0.1:5000")
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@
     <div>
       <h1>Flood Relief Plan</h1>
       {% if has_plan %}
-      <p class="meta">Updated {{ updated }} · {{ runs|length }} run{{ 's' if runs|length != 1 }} · {{ total_tokens|n }} tokens · model {{ model }}</p>
+      <p class="meta">Updated {{ updated }} · {{ runs|length }} run{{ 's' if runs|length != 1 }} · {{ total_tokens|n }} tokens · model {{ model }} · data from {{ source }}</p>
       {% endif %}
     </div>
     {% if has_plan %}
@@ -23,12 +23,13 @@
       {% else %}
       <span class="pill ok"><span aria-hidden="true">✓</span> Plan valid, no issues</span>
       {% endif %}
+      <a class="btn" href="{{ url_for('export_pdf') }}" download><span aria-hidden="true">⤓</span> Export PDF</a>
     {% endif %}
   </div>
   <nav class="wrap tabs" aria-label="Plan areas">
     {% for key, label in areas %}
     <a href="{{ url_for('area', name=key) }}" {% if key == current %}aria-current="page"{% endif %}>
-      {{ label }}{% if has_plan and key not in ('overview', 'trace', 'decisions') and counts[key] %} <span class="badge" aria-label="{{ counts[key] }} issues">{{ counts[key] }}</span>{% endif %}
+      {{ label }}{% if has_plan and key not in ('overview', 'trace', 'decisions', 'history') and counts[key] %} <span class="badge" aria-label="{{ counts[key] }} issues">{{ counts[key] }}</span>{% endif %}
     </a>
     {% endfor %}
   </nav>
@@ -224,6 +225,16 @@
     {% endfor %}
   </section>
   {% endfor %}
+
+{% elif current == 'history' %}
+  <h2>History (PostgreSQL)</h2>
+  <p class="lead">Every run saved in the database, newest first. Each row keeps the input, model calls, facts and the plan.</p>
+  {% if history_error %}<div class="alert warn"><strong><span aria-hidden="true">!</span> Database off</strong> {{ history_error }}. The plan still works from the files in out/.</div>{% endif %}
+  <div class="scroll"><table><thead><tr><th scope="col">Pack</th><th scope="col">Run</th><th scope="col">Kind</th><th scope="col">File</th><th scope="col">Status</th>
+    <th scope="col" class="num">Time (s)</th><th scope="col" class="num">Calls</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Facts</th><th scope="col">When</th></tr></thead>
+  <tbody>{% for h in history %}<tr><td>{{ h.pack }}</td><td>{{ h.run }}</td><td>{{ h.kind }}</td><td>{{ h.file }}</td><td>{{ h.status }}</td>
+    <td class="num">{{ h.seconds }}</td><td class="num">{{ h.calls }}</td><td class="num">{{ h.tokens|n }}</td><td class="num">{{ h.facts }}</td>
+    <td>{{ h.at.strftime('%d %b %H:%M:%S') }}</td></tr>{% else %}<tr><td colspan="10" class="muted">No runs saved yet.</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% endif %}
 </main>

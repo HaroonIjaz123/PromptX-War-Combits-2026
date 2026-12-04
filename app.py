@@ -2,7 +2,8 @@
 A file uploaded here is saved and run through that same one command, so every message is handled the same way.
 Run:  venv/bin/python app.py   then open http://127.0.0.1:5000"""
 import json, os, re, shutil, subprocess, sys, threading, time
-from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash
+from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash, Response
+import store
 
 app = Flask(__name__)
 app.secret_key = os.urandom(16)                 # only for the one-time result banner
@@ -12,19 +13,23 @@ OUT = os.path.join(BASE, "out")
 RUNNING = threading.Lock()                      # one planner run at a time
 
 AREAS = [("overview", "Overview"), ("shelter", "Shelter"), ("food", "Food"), ("transport", "Transport"),
-         ("medical", "Medical"), ("budget", "Budget"), ("shifts", "Shifts"), ("decisions", "Decisions"), ("trace", "Trace")]
+         ("medical", "Medical"), ("budget", "Budget"), ("shifts", "Shifts"), ("decisions", "Decisions"), ("trace", "Trace"), ("history", "History")]
 # which warnings belong to which area (by the label code writes in front of each warning)
 WARN_AREA = [("SHELTER", "shelter"), ("FOOD", "food"), ("CASH", "budget"), ("TRANSPORT FUND", "budget"), ("TRANSPORT", "transport"),
              ("MEDICINE", "medical"), ("MEDICAL", "medical"), ("BEDDING", "shelter"), ("VOLUNTEER", "shifts"), ("SHIFT", "shifts"),
              ("doctor", "shifts"), ("MISSING", "overview")]
 
 def load():
+    """(plan, state, source). The plan comes from PostgreSQL when it holds the newest run; otherwise from out/ files."""
     try:
         plan = json.load(open(os.path.join(OUT, "plan.json"), encoding="utf-8"))
         state = json.load(open(os.path.join(OUT, "state.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return plan, state
+    db_plan, info = store.latest_plan()
+    if db_plan is not None and info.get("run") == state.get("batch"):
+        return db_plan, state, f"PostgreSQL (pack {info['pack']}, run {info['run']})"
+    return plan, state, "files in out/" + (f" (database: {info})" if isinstance(info, str) else " (database behind; newest run not saved)")
 
 def version():
     p = os.path.join(OUT, "plan.json")
@@ -42,7 +47,7 @@ def soften(text):
     """'VEHICLE WEIGHT LIMIT: ...' -> 'Vehicle weight limit: ...' (all-caps is harder to read)."""
     return re.sub(r"\b[A-Z][A-Z ]{3,}[A-Z]\b", lambda m: m.group(0).capitalize(), text)
 
-def build(plan, state):
+def build(plan, state, source=''):
     trace = state["trace"]
     calls = {c["n"]: c for c in trace["calls"]}
     runs = []
@@ -76,7 +81,7 @@ def build(plan, state):
     return dict(plan=plan, s=plan["summary"], runs=runs, rejected=rejected, issues=issues, counts=counts, funds=list(funds.values()),
                 days=sorted(days.items()), slots=slots, camps=camps, grid=grid,
                 total_tokens=sum(r["tokens"] for r in runs), model=trace["calls"][-1]["model"] if trace["calls"] else "none",
-                updated=time.strftime("%H:%M:%S", time.localtime(version())))
+                updated=time.strftime("%H:%M:%S", time.localtime(version())), source=source)
 
 @app.template_filter("rs")
 def rs(v):
@@ -101,7 +106,20 @@ def area(name):
     if name not in dict(AREAS): abort(404)
     data = load()
     ctx = build(*data) if data else {}
+    if name == "history":
+        ctx["history"], ctx["history_error"] = store.history()
     return render_template("index.html", areas=AREAS, current=name, has_plan=bool(data), version=version(), **ctx)
+
+@app.route("/export.pdf")
+def export_pdf():
+    import pdf_export
+    data = load()
+    if not data:
+        flash(("bad", "There is no plan to export yet. Upload a message pack first.")); return redirect(url_for("area", name="overview"))
+    ctx = build(*data)
+    body = pdf_export.make_pdf(ctx["plan"], ctx["runs"], ctx["source"])
+    name = f"relief-plan-{time.strftime('%Y%m%d-%H%M')}.pdf"
+    return Response(body, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 @app.route("/upload", methods=["POST"])
 def upload():

@@ -14,6 +14,28 @@ python3 relief.py new_message.txt  # each new message after that: same command, 
 The planner needs Python 3.9+ and no packages. Needs `.env` with `GEMINI_API_KEY=` (optional `GEMINI_MODEL`, `GEMINI_BACKUP`).
 Output: printed trace, `out/final.txt` (final plan + full trace, upload this), `out/plan.json`, `out/state.json`.
 
+## PostgreSQL storage (optional)
+
+Every run is also saved to PostgreSQL (`store.py`): tables `packs`, `runs` (file, input text, status, seconds, calls, tokens),
+`model_calls` (model, area, why, input, output, token counts), `facts` (JSONB, with source message and date) and `plans` (JSONB).
+The web page shows the plan from PostgreSQL when it holds the newest run, plus a **History** tab of all runs.
+If the database is not set up or is down, nothing breaks: the run prints a warning and everything works from `out/`.
+
+One-time setup on this laptop (no password: it uses your Linux login):
+
+```bash
+sudo -u postgres createuser $USER
+sudo -u postgres createdb -O $USER relief
+echo 'DATABASE_URL=postgresql:///relief' >> .env
+```
+
+`python3 relief.py ...` automatically uses `venv/bin/python` when the venv exists (it has the PostgreSQL driver).
+
+## Export to PDF
+
+The **Export PDF** button (top right of the page) downloads the current plan: key numbers, what needs attention,
+every area, decisions with sources and token use per run. It is built by `pdf_export.py` (fpdf2).
+
 ## Interface (Flask)
 
 ```bash
@@ -43,7 +65,9 @@ light and dark mode, phone layout.
 | `llm.py` | calls Gemini, records model name and the model's own token counts, retries | no trace; one model error would end the run |
 | `planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |
 | `report.py` | the printed text trace | no trace in the terminal or in `final.txt` |
-| `app.py` + `templates/` + `static/` | Flask interface: one view per area, alerts, trace panel | judges must read raw text |
+| `app.py` + `templates/` + `static/` | Flask interface: one view per area, alerts, trace panel, upload, history | judges must read raw text |
+| `store.py` | saves runs, calls, facts and plans in PostgreSQL; reads them back for the page | no history; plan only in files |
+| `pdf_export.py` | builds the plan PDF | no printable plan to share |
 
 ## Token use (measured, model's own counts)
 
