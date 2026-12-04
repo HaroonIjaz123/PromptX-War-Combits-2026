@@ -2,7 +2,7 @@
 from llm import call_json
 
 SCHEMA = """Extract facts from relief-operation messages (English or Roman Urdu). Return JSON {"facts":[...]}.
-Every fact has: "type", "msg" (sender and short exact quote), "date" (YYYY-MM-DD or null).
+Every fact has: "type", "msg" (one plain string "sender: short exact quote"), "date" (YYYY-MM-DD or null).
 Types and fields (omit unknown fields, never guess):
 camp: name, capacity, closed(bool), separate_women_children(bool)
 access: camp, only_vehicles[](vehicle names that can reach it; [] if none)
@@ -21,10 +21,12 @@ proposal: summary, kg, vehicle, trips, camp, people, from_fund, to_fund, volunte
 constraint: area, text   (any rule that fits no type above)
 irrelevant: reason
 A proposal is someone saying what they will do or want done; it is NOT a changed fact.
-Use one consistent name for each camp, vehicle and fund. Every message yields at least one fact."""
+Use one consistent name for each camp, vehicle and fund. Every message yields at least one fact, including old or replaced prices and counts.
+Never fill a field the message does not state. Output strictly valid JSON."""
 
 def read(text, known, trace):
-    prompt = f"{SCHEMA}\nNames already used: {known}\nMESSAGES:\n{text}"
+    import datetime
+    prompt = f"{SCHEMA}\nIf no year is written use {datetime.date.today().year}.\nNames already used: {known}\nMESSAGES:\n{text}"
     out = call_json(prompt, "reading", trace)
     if out is None:
         return None

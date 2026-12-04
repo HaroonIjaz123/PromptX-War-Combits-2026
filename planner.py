@@ -189,7 +189,7 @@ def plan(s):
             shifts.append({"camp": x["name"], "time": f"{a:02d}:00-{b:02d}:00", "volunteers": ", ".join(ids)})
     doctor = []
     if c.get("doctor_until") is not None and camps:
-        start, end = num(c.get("doctor_from"), op) * 60, num(c["doctor_until"]) * 60
+        start, end = max(num(c.get("doctor_from"), op), op) * 60, min(num(c["doctor_until"]), cl) * 60
         step = (end - start) / len(camps)
         hm = lambda m: f"{int(m//60):02d}:{int(m%60):02d}"
         doctor = [{"camp": x["name"], "doctor": c.get("doctor"), "time": f"{hm(start+i*step)}-{hm(start+(i+1)*step)}"} for i, x in enumerate(camps)]
