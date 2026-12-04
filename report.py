@@ -1,0 +1,34 @@
+"""Interface: one self-contained plan.html, plus the printed text trace."""
+import html
+e = lambda v: html.escape(str(v))
+
+def table(rows):
+    if not rows: return "<p>None</p>"
+    if isinstance(rows[0], str): return "<ul>" + "".join(f"<li>{e(r)}</li>" for r in rows) + "</ul>"
+    cols = list(dict.fromkeys(k for r in rows for k in r))
+    return "<div class=w><table><tr>" + "".join(f"<th>{e(c)}" for c in cols) + "</tr>" + "".join(
+        "<tr>" + "".join(f"<td>{e(r.get(c, ''))}" for c in cols) + "</tr>" for r in rows) + "</table></div>"
+
+def write_html(path, p, trace):
+    nav = "".join(f"<a href='#{k}'>{e(k.replace('_', ' '))}</a>" for k in list(p)[1:] + ["trace"])
+    cards = "".join(f"<div class=c><small>{e(k.replace('_', ' '))}</small><b>{e(v)}</b></div>" for k, v in p["summary"].items())
+    body = "".join(f"<section id='{k}'><h2>{e(k.replace('_', ' ').title())}</h2>{table(v)}</section>" for k, v in p.items() if k != "summary")
+    calls = "".join(f"<details><summary>#{c['n']} {e(c['model'])} [{c['area']}] {e(c['tokens'])}</summary><h4>Input</h4><pre>{e(c['input'])}</pre><h4>Output</h4><pre>{e(c['output'])}</pre></details>" for c in trace["calls"])
+    open(path, "w", encoding="utf-8").write(f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Relief Plan</title>
+<style>body{{margin:0;padding:24px;background:#0D0A1A;color:#F3F0FF;font:15px system-ui}}a{{color:#A78BFA;margin-right:14px;text-transform:capitalize}}
+nav{{position:sticky;top:0;background:#0D0A1A;padding:10px 0}}section,.c{{background:#18132B;border:1px solid #2E2650;border-radius:12px;padding:16px;margin:14px 0}}
+.g{{display:flex;flex-wrap:wrap;gap:12px}}.c{{margin:0}}.c b{{display:block;font-size:26px;color:#A78BFA}}.w{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}
+td,th{{border-bottom:1px solid #2E2650;padding:7px;text-align:left}}pre{{white-space:pre-wrap}}#warnings li,#rejected_or_unapplied li{{color:#FBBF24}}</style>
+<h1>Flood Relief Plan</h1><nav>{nav}</nav><div class=g>{cards}</div>{body}<section id=trace><h2>Trace</h2>{calls}</section>""")
+
+def text_trace(trace, p):
+    out = []
+    for c in trace["calls"]:
+        out += [f"=== CALL {c['n']} | model={c['model']} | area={c['area']}", "--- INPUT", c["input"], "--- OUTPUT", c["output"],
+                f"--- TOKENS (reported by model): {c['tokens'] or 'none reported'}"]
+    for k in ("decisions", "stale", "rejected_or_unapplied", "warnings", "ignored"):
+        out.append(f"=== {k.upper()}"); out += [f"- {x}" for x in p.get(k, [])]
+    for u, nums in trace["runs"]:
+        out.append(f"TOTAL TOKENS for run {u} (calls {nums}): {sum(c['tokens'].get('total', 0) for c in trace['calls'] if c['n'] in nums)}")
+    out.append(f"TOTAL TOKENS all calls: {sum(c['tokens'].get('total', 0) for c in trace['calls'])}")
+    return "\n".join(out)

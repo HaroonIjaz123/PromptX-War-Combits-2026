@@ -1,0 +1,31 @@
+"""Language reading: one model call turns messy text into typed facts."""
+from llm import call_json
+
+SCHEMA = """Extract facts from relief-operation messages (English or Roman Urdu). Return JSON {"facts":[...]}.
+Every fact has: "type", "msg" (sender and short exact quote), "date" (YYYY-MM-DD or null).
+Types and fields (omit unknown fields, never guess):
+camp: name, capacity, closed(bool), separate_women_children(bool)
+access: camp, only_vehicles[](vehicle names that can reach it; [] if none)
+families: count
+household: persons_per_family, women_children_share(0-1)
+operation: days, start(YYYY-MM-DD)
+ration: kg_per_family_day
+price: item("ration_kg"|"bedding_kit"|"medicine_person"), rs
+fund: name, amount, uses[](from "food","shelter","medical","transport"), releases[{date,amount}]
+vehicle: name, count, capacity_kg, rs_per_trip, generator(bool), cold_box(bool), available(bool), max_trips_per_day
+cold_chain: items
+volunteers: count, max_hours
+shifts: open(0-23), close(0-23), shift_hours, min_per_camp
+doctor: name, from(0-23), until(0-23)
+proposal: summary, kg, vehicle, trips, camp, people, from_fund, to_fund, volunteer_hours, doctor_until, cold_items_without_cold_box(bool)
+constraint: area, text   (any rule that fits no type above)
+irrelevant: reason
+A proposal is someone saying what they will do or want done; it is NOT a changed fact.
+Use one consistent name for each camp, vehicle and fund. Every message yields at least one fact."""
+
+def read(text, known, trace):
+    prompt = f"{SCHEMA}\nNames already used: {known}\nMESSAGES:\n{text}"
+    out = call_json(prompt, "reading", trace)
+    if out is None:
+        return None
+    return [f for f in out["facts"] if isinstance(f, dict) and f.get("type")]
