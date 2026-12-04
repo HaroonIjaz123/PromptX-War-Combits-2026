@@ -64,7 +64,7 @@ class WebUI(unittest.TestCase):
         t = self.upload(write(self.d, "empty.txt", " "))
         self.assertIn("is empty", t)
         t = self.upload(write(self.d, "image.png", "x"))
-        self.assertIn("not a text or email file", t)
+        self.assertIn("Not applied", t); self.assertIn("Nothing was changed", t)
 
     def test_03_upload_pack_starts_plan(self):
         t = self.upload(os.path.join(self.d, "packs", "sample_pack.txt"))
@@ -162,6 +162,36 @@ class WebUI(unittest.TestCase):
         self.assertLessEqual(self.b.execute_script("return document.documentElement.scrollWidth"),
                              self.b.execute_script("return document.documentElement.clientWidth") + 1)
         self.b.set_window_size(1280, 1000)
+
+    def test_18_preview_and_cancel(self):
+        self.go("overview")
+        self.assertFalse(self.b.find_element(By.ID, "progress").is_displayed())   # no animation until a run starts
+        self.b.find_element(By.ID, "file").send_keys(os.path.join(self.d, "packs", "practice", "change.txt"))
+        self.b.find_element(By.ID, "preview-btn").click()
+        dlg = self.b.find_element(By.ID, "preview")
+        WebDriverWait(self.b, 5).until(lambda b: dlg.is_displayed())
+        self.assertIn("message block", self.b.find_element(By.ID, "preview-meta").text)
+        self.assertIn("Rs 280", self.b.find_element(By.ID, "preview-text").text)
+        self.b.find_element(By.ID, "preview-close").click()
+        self.b.find_element(By.ID, "cancel-btn").click()
+        self.assertEqual(self.b.execute_script("return document.getElementById('file').files.length"), 0)
+        self.assertFalse(self.b.find_element(By.ID, "file-actions").is_displayed())
+
+    def test_19_progress_animation_while_running(self):
+        """The animation starts on submit. The real send is blocked here so the moving state can be checked."""
+        for button, words in (("#run", "Uploading anim.txt"), (None, "Connecting to your inbox")):
+            self.go("overview")
+            self.b.execute_script("document.getElementById('upload').addEventListener('submit', e => e.preventDefault());"
+                                  "HTMLFormElement.prototype.submit = function () {};")  # no network send in this test
+            self.b.find_element(By.ID, "file").send_keys(write(self.d, "anim.txt", "x"))
+            if button:
+                self.b.find_element(By.CSS_SELECTOR, button).click()
+            else:  # the inbox button only exists when IMAP is set up; fire the same submit it would
+                self.b.execute_script("const b = document.createElement('button'); b.setAttribute('formaction', '/fetch-email');"
+                                      "document.getElementById('upload').appendChild(b); document.getElementById('upload').requestSubmit(b);")
+            self.assertTrue(self.b.find_element(By.ID, "progress").is_displayed())
+            self.assertIn(words, self.b.find_element(By.ID, "busy").text)
+            self.assertIn("Running", self.b.find_element(By.ID, "run").text)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

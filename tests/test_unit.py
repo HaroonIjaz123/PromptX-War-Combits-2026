@@ -17,11 +17,11 @@ def mail(frm, date, subject, body, attach=None):
     return email.message_from_bytes(bytes(m), policy=email.policy.default)
 
 class Planner(unittest.TestCase):
-    def test_17_edge_cases(self):
+    def test_edge_cases(self):
         """Number parsing, name variants, doctors, trip limits, shifts, proposals, shortages, fund top-ups."""
         r = subprocess.run([PY, os.path.join(ROOT, "tests", "edge_cases.py")], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("17/17 passed", r.stdout)
+        self.assertRegex(r.stdout, r"(\d+)/\1 passed")  # every edge case passes, however many there are
 
     def test_no_pack_facts_typed_in_code(self):
         """Disqualification guard: no sample-pack names or numbers in the code."""

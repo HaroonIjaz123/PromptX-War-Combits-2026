@@ -77,11 +77,22 @@
 
 <form class="upload" id="upload" method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data">
   <input type="hidden" name="back" value="{{ request.path }}">
+  <div class="drop-col">
   <label class="drop" id="drop">
     <input type="file" name="file" id="file" accept=".txt,.text,.md,.markdown,.docx,.eml,.mbox,text/plain,message/rfc822,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
     <span class="drop-main"><b>Drop a message file here</b> or <u>browse</u></span>
     <span class="drop-sub" id="picked">Text (.txt, .md), Word (.docx) or email (.eml, .mbox). Up to 1 MB.</span>
   </label>
+  <div class="file-actions" id="file-actions" hidden>
+    <button type="button" class="ghost" id="preview-btn"><span aria-hidden="true">👁</span> Preview content</button>
+    <button type="button" class="ghost" id="cancel-btn"><span aria-hidden="true">✕</span> Cancel</button>
+  </div>
+  </div>
+  <dialog class="preview" id="preview" aria-labelledby="preview-title">
+    <div class="preview-head"><h3 id="preview-title">Preview</h3><button type="button" class="ghost" id="preview-close" aria-label="Close preview">✕ Close</button></div>
+    <p class="muted small" id="preview-meta"></p>
+    <pre id="preview-text"></pre>
+  </dialog>
   <div class="upload-side">
     {% if has_plan %}
     <fieldset>
@@ -93,7 +104,10 @@
     <button type="submit" id="run">Run planner</button>
     {% if imap %}<button type="submit" class="secondary" formaction="{{ url_for('fetch_email') }}" formnovalidate
       title="Reads your inbox read-only (settings in .env), then runs the planner">Fetch from email inbox</button>{% endif %}
-    <span class="busy" id="busy" role="status" aria-live="polite"></span>
+    <div class="progress" id="progress" hidden>
+      <div class="progress-row"><span class="spinner" id="progress-icon" aria-hidden="true"></span><span id="busy" role="status" aria-live="polite"></span></div>
+      <div class="bar-track" aria-hidden="true"><span class="bar-fill"></span></div>
+    </div>
   </div>
 </form>
 {% if not has_plan %}
@@ -300,17 +314,56 @@
 (function () {
   var form = document.getElementById("upload"), drop = document.getElementById("drop"), input = document.getElementById("file"),
       picked = document.getElementById("picked"), run = document.getElementById("run"), busy = document.getElementById("busy");
-  function show() { if (input.files.length) { picked.textContent = "Selected: " + input.files[0].name; drop.classList.add("has"); } }
+  var actions = document.getElementById("file-actions"), dlg = document.getElementById("preview"),
+      progress = document.getElementById("progress"), icon = document.getElementById("progress-icon"), timers = [];
+  var hint = picked.textContent;
+  function show() {
+    if (!input.files.length) return;
+    var f = input.files[0];
+    picked.textContent = "Selected: " + f.name + " (" + Math.max(1, Math.round(f.size / 1024)) + " KB)";
+    drop.classList.add("has"); actions.hidden = false;
+  }
+  function clearFile() {  // Cancel: forget the chosen file; nothing is sent
+    input.value = ""; picked.textContent = hint; drop.classList.remove("has"); actions.hidden = true;
+  }
   input.addEventListener("change", show);
   ["dragenter", "dragover"].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add("over"); }); });
   ["dragleave", "drop"].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.remove("over"); }); });
   drop.addEventListener("drop", function (ev) { if (ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; show(); } });
+  document.getElementById("cancel-btn").addEventListener("click", clearFile);
+  document.getElementById("preview-close").addEventListener("click", function () { dlg.close(); });
+  document.getElementById("preview-btn").addEventListener("click", function () {
+    var f = input.files[0]; if (!f) return;
+    var text = document.getElementById("preview-text"), meta = document.getElementById("preview-meta");
+    document.getElementById("preview-title").textContent = "Preview: " + f.name;
+    if (/\.docx$/i.test(f.name)) {
+      meta.textContent = "Word files are converted to text on the server when you run the planner.";
+      text.textContent = ""; dlg.showModal(); return;
+    }
+    var r = new FileReader();
+    r.onload = function () {
+      var s = String(r.result), max = 6000;
+      var blocks = s.split(/\n\s*\n/).filter(function (b) { return b.trim(); }).length;
+      meta.textContent = blocks + " message block(s) · " + s.length.toLocaleString() + " characters" + (s.length > max ? " · showing the first " + max.toLocaleString() : "");
+      text.textContent = s.slice(0, max); dlg.showModal();
+    };
+    r.readAsText(f);
+  });
   form.addEventListener("submit", function (ev) {
     var mode = form.querySelector("input[name=mode]:checked");
     if (mode && mode.value === "new_pack" && !confirm("Start a new plan from this pack? The current plan is moved to out/archive, not deleted.")) { ev.preventDefault(); return; }
-    run.disabled = true; run.textContent = "Running…";
-    busy.textContent = "Reading the messages with the model, then planning. Usually under 10 seconds.";
+    var email = ev.submitter && ev.submitter.getAttribute("formaction");
+    var steps = email
+      ? ["Connecting to your inbox (read-only)…", "Reading new relief emails…", "Reading the messages with the model…", "Planning…"]
+      : ["Uploading " + (input.files[0] ? input.files[0].name : "file") + "…", "Reading the messages with the model…", "Planning and checking the rules…"];
+    run.disabled = true; run.textContent = "Running…"; actions.hidden = true;
+    form.querySelectorAll("button[formaction]").forEach(function (b) { b.disabled = true; });
+    icon.className = email ? "envelope" : "spinner"; icon.textContent = email ? "✉" : "";
+    progress.hidden = false; busy.textContent = steps[0];
+    steps.slice(1).forEach(function (s, i) { timers.push(setTimeout(function () { busy.textContent = s; }, 1200 * (i + 1))); });
     window.__submitting = true;
+    // disabling the clicked button would drop its formaction, so submit the email fetch explicitly
+    if (email) { ev.preventDefault(); form.action = email; form.noValidate = true; setTimeout(function () { form.submit(); }, 0); }
   });
 })();
 // Show a notice (not a forced reload) when relief.py saves a new plan, so the reader keeps control.

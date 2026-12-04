@@ -30,11 +30,11 @@ Output minified JSON on one line: no spaces, no newlines."""
 # Key fields each fact type must carry. A fact missing them means the model output was incomplete.
 REQUIRED = {"camp": ["name"], "access": ["camp"], "families": ["count"], "count_rule": ["pick"], "price": ["item", "rs"],
             "fund": ["name"], "vehicle": ["name", "capacity_kg"], "doctor": ["until"], "volunteers": ["count"],
-            "ration": ["kg_per_family_day"], "cold_chain": ["items"], "constraint": ["text"],
+            "ration": ["kg_per_family_day"], "cold_chain": ["items"],
             "operation": ["days"]}
 REQUIRED_ANY = {"household": ["persons_per_family", "women_children_share"],
-                "shifts": ["open", "close", "shift_hours", "min_per_camp"],
-                "proposal": ["summary", "what"]}
+                "shifts": ["open", "close", "shift_hours", "min_per_camp"]}
+# proposals and constraints need no text of their own: the code cites the original message (saves output tokens)
 FACT_TYPES = {"camp", "access", "families", "count_rule", "household", "operation", "ration", "price", "fund",
               "vehicle", "cold_chain", "volunteers", "shifts", "doctor", "proposal", "constraint", "irrelevant"}
 NUMERIC_FIELDS = {
@@ -168,13 +168,19 @@ def read(text, known, trace, timeout=25):
         trace["failure"] = "No valid facts were returned after all model attempts; see the trace for call errors"
         return None
     problems = check(out)
-    if problems:
-        trace["failure"] = "Incomplete model response: " + "; ".join(problems)
-        return None
+    skipped = []
+    if problems:  # after the retries: keep every valid fact, skip only broken ones, and say so (never drop a whole pack)
+        skipped = [f for f in out.get("facts", []) if not isinstance(f, dict) or incomplete({"facts": [f]})]
+        if len(skipped) == len(out.get("facts", [])):
+            trace["failure"] = "Incomplete model response: " + "; ".join(problems)
+            return None
     dates = out.get("dates") if isinstance(out.get("dates"), dict) else {}
     facts = []
+    if skipped:
+        facts.append({"type": "constraint", "msg": "Model output check", "date": None,
+                      "text": f"{len(skipped)} incomplete fact(s) skipped, check by hand: " + "; ".join(problems)[:400]})
     for f in out["facts"]:
-        if not (isinstance(f, dict) and f.get("type")): continue
+        if not (isinstance(f, dict) and f.get("type")) or f in skipped: continue
         m = f.pop("m", None)
         i = int(m) if str(m).isdigit() and 1 <= int(m) <= len(blocks) else None
         f["msg"] = short(blocks[i - 1]) if i else "source message not given by the model"
