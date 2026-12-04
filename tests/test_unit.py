@@ -108,25 +108,26 @@ class Pdf(unittest.TestCase):
         self.assertTrue(b.startswith(b"%PDF")); self.assertGreater(len(b), 1000)
 
 class Runner(unittest.TestCase):
-    """The one command's safety paths that need no model call."""
+    """The one command's safety paths that need no model call. The database is switched off so nothing is saved."""
+    NO_DB = {"DATABASE_URL": ""}
     def setUp(self): self.d = sandbox()
     def tearDown(self): remove(self.d)
 
     def test_missing_file(self):
-        r = relief(self.d, "nope.txt"); self.assertNotEqual(r.returncode, 0); self.assertIn("Cannot read", r.stdout + r.stderr)
+        r = relief(self.d, "nope.txt", env=self.NO_DB); self.assertNotEqual(r.returncode, 0); self.assertIn("Cannot read", r.stdout + r.stderr)
 
     def test_empty_file_makes_no_model_call(self):
-        r = relief(self.d, write(self.d, "e.txt", "  \n"))
+        r = relief(self.d, write(self.d, "e.txt", "  \n"), env=self.NO_DB)
         self.assertIn("no model call made", r.stdout + r.stderr); self.assertFalse(os.path.exists(os.path.join(self.d, "out", "state.json")))
 
     def test_damaged_state_keeps_last_plan(self):
         write(self.d, "out/state.json", "{bad"); write(self.d, "out/plan.json", '{"kept": 1}')
-        r = relief(self.d, write(self.d, "m.txt", "hello"))
+        r = relief(self.d, write(self.d, "m.txt", "hello"), env=self.NO_DB)
         self.assertIn("damaged", r.stdout + r.stderr)
         self.assertEqual(json.load(open(os.path.join(self.d, "out", "plan.json"))), {"kept": 1})
 
     def test_model_failure_keeps_previous_plan(self):
-        r = relief(self.d, write(self.d, "m.txt", "hello"), env={"GEMINI_MODEL": "no-such-model", "GEMINI_BACKUP": "no-such-model-2"})
+        r = relief(self.d, write(self.d, "m.txt", "hello"), env=dict(self.NO_DB, GEMINI_MODEL="no-such-model", GEMINI_BACKUP="no-such-model-2"))
         self.assertIn("MODEL FAILED", r.stdout)
         trace = json.load(open(os.path.join(self.d, "out", "state.json")))["trace"]
         self.assertEqual(len(trace["calls"]), 3)                       # retry order: first, backup, first again
