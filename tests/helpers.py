@@ -18,7 +18,7 @@ def sandbox():
 def write(d, name, text):
     p = os.path.join(d, name)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    open(p, "w", encoding="utf-8").write(text)
+    with open(p, "w", encoding="utf-8") as f: f.write(text)
     return p
 
 def relief(d, path, cwd=None, env=None):
