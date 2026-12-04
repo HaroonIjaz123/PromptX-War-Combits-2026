@@ -122,7 +122,8 @@ def export_pdf():
     ctx = build(*data)
     body = pdf_export.make_pdf(ctx["plan"], ctx["runs"], ctx["source"])
     name = f"relief-plan-{time.strftime('%Y%m%d-%H%M')}.pdf"
-    return Response(body, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    how = "inline" if request.args.get("inline") else "attachment"  # inline: shown in the page's full-plan preview
+    return Response(body, mimetype="application/pdf", headers={"Content-Disposition": f'{how}; filename="{name}"'})
 
 def run_pack(text, fname, mode, back, note=""):
     """Save the text to out/uploads/ and run exactly the one command on it. Same path for every source."""

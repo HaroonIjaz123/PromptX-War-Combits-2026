@@ -355,3 +355,8 @@ pre { white-space: pre-wrap; word-break: break-word; background: var(--panel-sof
 @keyframes pulse { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-3px); opacity: .55; } }
 @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .spinner, .envelope, .bar-fill { animation: none; } .bar-fill { width: 100%; opacity: .5; } }
+.plan-preview { width: min(1000px, calc(100vw - 32px)); height: 88vh; max-height: 88vh; display: none; }
+.plan-preview[open] { display: flex; flex-direction: column; gap: 10px; }
+.plan-preview iframe { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.plan-preview .preview-head span { display: flex; gap: 8px; align-items: center; }
+button.btn { font: inherit; font-weight: 600; font-size: .9rem; cursor: pointer; }

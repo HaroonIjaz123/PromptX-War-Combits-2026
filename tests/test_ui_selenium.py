@@ -193,5 +193,17 @@ class WebUI(unittest.TestCase):
             self.assertIn(words, self.b.find_element(By.ID, "busy").text)
             self.assertIn("Running", self.b.find_element(By.ID, "run").text)
 
+    def test_20_full_plan_preview_and_no_manual_rules_section(self):
+        self.go("overview")
+        self.assertNotIn("Rules to check by hand", self.text())
+        self.b.find_element(By.ID, "plan-preview-btn").click()
+        self.assertTrue(self.b.find_element(By.ID, "plan-preview").is_displayed())
+        src = self.b.find_element(By.ID, "plan-frame").get_attribute("src")
+        self.assertIn("inline=1", src)
+        r = urllib.request.urlopen(src, timeout=30)
+        self.assertTrue(r.read().startswith(b"%PDF")); self.assertIn("inline", r.headers["Content-Disposition"])
+        self.b.find_element(By.ID, "plan-preview-close").click()
+        self.assertFalse(self.b.find_element(By.ID, "plan-preview").is_displayed())
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

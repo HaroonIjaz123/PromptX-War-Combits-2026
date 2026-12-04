@@ -37,6 +37,7 @@
       {% else %}
       <span class="pill ok"><span aria-hidden="true">✓</span> Plan valid, no issues</span>
       {% endif %}
+      <button type="button" class="btn" id="plan-preview-btn"><span aria-hidden="true">👁</span> Preview full plan</button>
       <a class="btn" href="{{ url_for('export_pdf') }}" download><span aria-hidden="true">⤓</span> Export PDF</a>
     {% endif %}
       <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">
@@ -46,6 +47,12 @@
   </div>
 </header>
 
+<dialog class="preview plan-preview" id="plan-preview" aria-labelledby="plan-preview-title">
+  <div class="preview-head"><h3 id="plan-preview-title">Full plan</h3>
+    <span><a class="btn" href="{{ url_for('export_pdf') }}" download>⤓ Download</a>
+    <button type="button" class="ghost" id="plan-preview-close" aria-label="Close full plan">✕ Close</button></span></div>
+  <iframe id="plan-frame" title="Full plan" data-src="{{ url_for('export_pdf', inline=1) }}"></iframe>
+</dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden>
   A new message was processed. <button type="button" onclick="location.reload()">Show updated plan</button>
 </div>
@@ -186,13 +193,6 @@
     </section>
   </div>
 
-  {% if plan.other_constraints_check_manually %}
-  <section aria-labelledby="mc">
-    <h2 id="mc">Rules to check by hand</h2>
-    <p class="muted">These rules were read from messages but are not a type the planner enforces. A coordinator should check them.</p>
-    <ul class="list">{% for x in plan.other_constraints_check_manually %}<li>{{ x }}</li>{% endfor %}</ul>
-  </section>
-  {% endif %}
 
 {% elif current == 'shelter' %}
   <h2>Shelter</h2>
@@ -365,6 +365,13 @@
     // disabling the clicked button would drop its formaction, so submit the email fetch explicitly
     if (email) { ev.preventDefault(); form.action = email; form.noValidate = true; setTimeout(function () { form.submit(); }, 0); }
   });
+})();
+// Full plan preview: the same PDF as Export, shown inside the page (loaded only when opened)
+(function () {
+  var btn = document.getElementById("plan-preview-btn"), dlg = document.getElementById("plan-preview"), frame = document.getElementById("plan-frame");
+  if (!btn) return;
+  btn.addEventListener("click", function () { frame.src = frame.dataset.src + "&t=" + Date.now(); dlg.showModal(); });
+  document.getElementById("plan-preview-close").addEventListener("click", function () { dlg.close(); });
 })();
 // Show a notice (not a forced reload) when relief.py saves a new plan, so the reader keeps control.
 (function () {
