@@ -14,6 +14,7 @@
   }
 })();
 </script>
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -22,7 +23,7 @@
 <header class="top">
   <div class="wrap top-row">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">✦</span>
+      <img class="brand-mark logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="48" height="48">
       <div>
       <h1>Flood Relief Plan</h1>
       {% if has_plan %}
@@ -119,7 +120,7 @@
 </form>
 {% if not has_plan %}
   <section class="empty">
-    <span class="empty-mark" aria-hidden="true">✦</span>
+    <img class="empty-mark logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="96" height="96">
     <p class="eyebrow">RELIEF OPERATIONS</p>
     <h2>No plan yet</h2>
     <p>Upload the message pack above, or run it in a terminal. This page updates by itself.</p>

@@ -57,6 +57,8 @@ class Doc(FPDF):
 def make_pdf(plan, runs, source):
     pdf = Doc(); pdf.setup(); pdf.add_page()
     s = plan.get("summary", {})
+    logo = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "static", "logo.png")
+    if os.path.exists(logo): pdf.image(logo, x=pdf.w - pdf.r_margin - 16, y=10, w=16, h=16)
     pdf.font("B", 18); pdf.cell(0, 9, pdf.txt("Flood Relief Plan"), new_x="LMARGIN", new_y="NEXT")
     pdf.para(f"Exported {time.strftime('%d %b %Y, %H:%M')} · source: {source} · {len(runs)} run(s) · "
              f"{sum(r['tokens'] for r in runs):,} tokens in total", size=9, color=GREY)
