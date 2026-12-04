@@ -1,9 +1,13 @@
 """Edge-case tests for the planner (plain code, no model calls, no tokens). Facts here are made up, not from any pack.
 Run:  python3 tests/test_edge_cases.py"""
 import json, os, sys
+from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core import reader
 from core.planner import merge, plan
+from core.reader import output_problems
 FAILED = []
+TOTAL = 0
 B = lambda t, **k: dict(type=t, msg=k.pop("msg", t), date=k.pop("date", "2026-11-14"), _batch=k.pop("_batch", 1), **k)
 base = [B("camp", name="Alpha School", capacity="250 people", closed="false"), B("camp", name="Beta Hall", capacity=200),
         B("access", camp="Beta", only_vehicles="pickup"), B("families", count="100"), B("household", persons_per_family=5, women_children_share="70"),
@@ -18,10 +22,17 @@ base = [B("camp", name="Alpha School", capacity="250 people", closed="false"), B
         B("shifts", open=8, close=20, shift_hours=6, min_per_camp=4),
         B("doctor", name="Dr A", until=14), B("doctor", name="Dr B", **{"from": 12}, until=18)]
 def run(name, facts, check):
+    global TOTAL
+    TOTAL += 1
     p = plan(merge(facts)); ok = check(p); print(("PASS " if ok else "FAIL ") + name)
     if not ok: FAILED.append(name)
     if not ok: print(json.dumps({k: p[k] for k in ("summary", "shelter", "transport", "warnings", "rejected_or_unapplied", "doctor", "shifts")}, indent=0)[:2500])
     return p
+def verify(name, ok):
+    global TOTAL
+    TOTAL += 1
+    print(("PASS " if ok else "FAIL ") + name)
+    if not ok: FAILED.append(name)
 p = run("text numbers/bools/percent parsed", base, lambda p: p["summary"]["camp_capacity"] == 450 and p["summary"]["people"] == 500
         and p["shelter"][0]["women_children"] + p["shelter"][1]["women_children"] == 350)
 run("access matched by loose name (only pickup to Beta Hall)", base,
@@ -57,5 +68,33 @@ run("food shortfall -> equal cut, warning", [f for f in base if f.get("name") !=
 run("fund top-up adds", base + [B("fund", name="Med fund", add=50000, _batch=2, date=None)],
     lambda p: any(b["fund"] == "Med fund" and b["use"] == "unspent" and b["rs"] == 100000 for b in p["budget"]))
 
-print(f"{17 - len(FAILED)}/17 passed")
+topups = [B("fund", name="Med fund", add=50000, msg=f"Source {i} reports the same top-up") for i in range(1, 4)]
+p = run("same fund top-up from three sources is counted once", base + topups,
+        lambda p: any(b["fund"] == "Med fund" and b["use"] == "unspent" and b["rs"] == 100000 for b in p["budget"])
+        and any("counted once" in d for d in p["decisions"]))
+run("separate dated fund top-ups are both counted", base + [
+    B("fund", name="Med fund", add=50000, _batch=2, date="2026-11-14"),
+    B("fund", name="Med fund", add=50000, _batch=3, date="2026-11-15")],
+    lambda p: any(b["fund"] == "Med fund" and b["use"] == "unspent" and b["rs"] == 150000 for b in p["budget"]))
+verify("reader flags missing or unassigned facts, accepts complete coverage",
+       output_problems({"facts": [{"type": "families", "m": 1}]}, 1)
+       and not output_problems({"facts": [{"type": "families", "count": 100, "m": 1}]}, 1)
+       and any("message 2" in p for p in output_problems(
+           {"facts": [{"type": "families", "count": 100, "m": 1}]}, 2))
+       and output_problems({"facts": []}, 1)
+       and output_problems({"facts": [{"type": "unknown", "m": 1}]}, 1)
+       and output_problems({"facts": [{"type": ["families"], "m": 1}]}, 1)
+       and output_problems({"facts": [{"type": "families", "count": "9" * 400, "m": 1}]}, 1)
+       and output_problems({"facts": [{"type": "families", "count": "many", "m": 1}]}, 1))
+def check_reader_rejects_incomplete_response():
+    trace = {"calls": [], "runs": []}
+    with patch.object(reader, "call_json", return_value={"facts": []}):
+        result = reader.read("Families need support", {}, trace)
+    return result is None and trace["failure"].startswith("Incomplete model response:")
+verify("reader does not apply empty model output", check_reader_rejects_incomplete_response())
+run("missing operation days do not invent a one-day plan", [f for f in base if f["type"] != "operation"],
+    lambda p: p["summary"]["days"] == 0 and p["summary"]["ration_kg"] == 0
+    and any("no message gives days" in w for w in p["warnings"]))
+
+print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
 sys.exit(1 if FAILED else 0)

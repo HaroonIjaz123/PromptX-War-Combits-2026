@@ -5,6 +5,7 @@ import json, os, re, shutil, subprocess, sys, threading, time
 from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash, Response
 from services import store
 from core import report
+from core.input import InputError, convert_bytes
 
 app = Flask(__name__, template_folder="web/templates", static_folder="web/static")
 app.secret_key = os.urandom(16)                 # only for the one-time result banner
@@ -151,7 +152,8 @@ def run_pack(text, fname, mode, back, note=""):
         elif "already applied" in out:
             flash(("info", f"{fname} was already applied. The plan is unchanged and no model call was made."))
         elif "MODEL FAILED" in out:
-            flash(("bad", f"The model could not be reached for {fname}. The previous plan is kept. Try again."))
+            detail = next((line.partition(": ")[2] for line in out.splitlines() if line.startswith("MODEL FAILED:")), "")
+            flash(("bad", f"{fname} was not applied. {detail or 'The previous plan is kept.'}"))
         else:
             kind, calls, n = tok[-1] if tok else ("run", "[]", "0")
             flash(("ok", f"{note}{fname} applied ({kind}) in {secs:.1f} s · {len(json.loads(calls))} model call(s) · {int(n):,} tokens."))
@@ -198,15 +200,14 @@ def upload():
         if text is None:
             flash(("bad", note)); return redirect(back)
         return run_pack(text, re.sub(r"\.(eml|mbox)$", ".txt", f.filename, flags=re.I), mode, back, note)
-    if not re.search(r"\.(txt|text|md)$|^[^.]+$", f.filename, re.I):
-        flash(("bad", f"{f.filename} is not a text or email file. Upload .txt, .eml or .mbox.")); return redirect(back)
     try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        flash(("bad", f"{f.filename} is not readable text (expected UTF-8).")); return redirect(back)
-    if not text.strip():
-        flash(("bad", f"{f.filename} is empty. Nothing was changed.")); return redirect(back)
-    return run_pack(text, f.filename, mode, back)
+        text = convert_bytes(f.filename, raw)
+    except InputError as e:
+        flash(("bad", f"{e} Nothing was changed; no model call was made.")); return redirect(back)
+    filename = f.filename
+    if os.path.splitext(filename)[1].lower() not in (".txt", ".text"):
+        filename = os.path.splitext(filename)[0] + ".txt"
+    return run_pack(text, filename, mode, back)
 
 @app.route("/fetch-email", methods=["POST"])
 def fetch_email():

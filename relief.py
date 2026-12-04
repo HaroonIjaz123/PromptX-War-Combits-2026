@@ -9,6 +9,7 @@ if os.path.exists(VENV) and os.path.realpath(sys.prefix) != os.path.realpath(os.
 from core.reader import read
 from core.planner import merge, plan
 from core.report import text_trace
+from core.input import InputError, read_file
 
 # which plan areas a fact type touches (used to report what an update changed)
 AREAS = {"camp": ["shelter", "food", "transport", "shifts"], "access": ["transport", "medical"], "families": ["shelter", "food", "medical", "budget"],
@@ -27,11 +28,9 @@ def main():
     if len(sys.argv) != 2:
         sys.exit("usage: python3 relief.py <message-file>")
     try:
-        text = open(sys.argv[1], encoding="utf-8-sig", errors="replace").read().strip()
-    except OSError as e:
-        sys.exit(f"Cannot read {sys.argv[1]}: {e.strerror}. Nothing changed.")
-    if not text:
-        sys.exit(f"{sys.argv[1]} is empty. Nothing changed, no model call made.")
+        text = read_file(sys.argv[1])
+    except InputError as e:
+        sys.exit(f"{e} Nothing changed; no model call made.")
     os.chdir(BASE)  # out/ and .env always live next to the code, wherever the command is run from
     os.makedirs("out", exist_ok=True)
     state = {"facts": [], "batch": 0, "trace": {"calls": [], "runs": []}, "done": []}
@@ -56,7 +55,8 @@ def main():
         trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]], affected, fname])
         status = "model failed" if facts is None else "applied"
         if facts is None:
-            print("MODEL FAILED: previous plan kept. Run the same command again.")
+            detail = trace.get("failure", "No valid facts were returned.")
+            print(f"MODEL FAILED: {detail}. Previous plan kept.")
         else:
             state["facts"] += [dict(f, _batch=state["batch"]) for f in facts]
             state["done"].append(digest); added = True

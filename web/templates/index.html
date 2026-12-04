@@ -78,9 +78,9 @@
 <form class="upload" id="upload" method="post" action="{{ url_for('upload') }}" enctype="multipart/form-data">
   <input type="hidden" name="back" value="{{ request.path }}">
   <label class="drop" id="drop">
-    <input type="file" name="file" id="file" accept=".txt,.text,.md,.eml,.mbox,text/plain,message/rfc822" required>
+    <input type="file" name="file" id="file" accept=".txt,.text,.md,.markdown,.docx,.eml,.mbox,text/plain,message/rfc822,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
     <span class="drop-main"><b>Drop a message file here</b> or <u>browse</u></span>
-    <span class="drop-sub" id="picked">Text (.txt) or email (.eml, .mbox). Up to 1 MB.</span>
+    <span class="drop-sub" id="picked">Text (.txt, .md), Word (.docx) or email (.eml, .mbox). Up to 1 MB.</span>
   </label>
   <div class="upload-side">
     {% if has_plan %}

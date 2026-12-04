@@ -14,6 +14,16 @@ python3 relief.py new_message.txt  # each new message after that: same command, 
 The planner needs Python 3.9+ and no packages. Needs `.env` with `GEMINI_API_KEY=` (optional `GEMINI_MODEL`, `GEMINI_BACKUP`).
 Output: printed trace, `out/final.txt` (final plan + full trace, upload this), `out/plan.json`, `out/state.json`.
 
+## Message input formats and edge cases
+
+- `.txt` and `.text` are read as UTF-8. `.md` and `.markdown` have common Markdown formatting removed first.
+- `.docx` is converted to text from its paragraphs and tables. Documents with embedded images are refused rather than silently dropping their content.
+- The web upload also accepts `.eml` and `.mbox`; email attachments are named but not read. Other formats (including PDF and legacy `.doc`) are rejected with a supported-format message.
+- Empty files, invalid UTF-8, malformed DOCX files, and text that becomes empty after conversion are rejected before any model call.
+- Every input block must produce at least one fact with required fields and a valid source number. Incomplete model output is retried and then rejected; the existing plan stays unchanged.
+- Identical normalized facts from multiple messages are counted once. Conflicting values remain separate for the planner's existing conflict rules. Identical fund top-ups on the same date are deduplicated; top-ups on different dates remain separate. The Decisions view records deduplicated claims and their sources.
+- Missing planning values are reported as warnings; missing operation days do not silently become a one-day plan.
+
 ## PostgreSQL storage (optional)
 
 Every run is also saved to PostgreSQL (`services/store.py`): tables `packs`, `runs` (file, input text, status, seconds, calls, tokens),
@@ -61,13 +71,13 @@ python3 -m venv venv && venv/bin/pip install -r requirements.txt   # once
 venv/bin/python app.py                                             # open http://127.0.0.1:5000
 ```
 
-Upload a message file by dragging it onto the box or clicking Browse. Choose **Next message** (update) or **New pack**
+Upload a `.txt`, `.text`, `.md`, `.markdown`, `.docx`, `.eml` or `.mbox` file by dragging it onto the box or clicking Browse. Documents are converted to plain text before planning. Choose **Next message** (update) or **New pack**
 (starts a new plan; the old one is moved to `out/archive/`, never deleted). The page saves the file to `out/uploads/`
 and runs exactly `python3 relief.py <file>` on it, so every message still goes through the one command.
-It shows the time taken, model calls and tokens for that run. Only one run at a time; text files up to 1 MB.
+It shows the time taken, model calls and tokens for that run. Only one run at a time; uploads up to 1 MB.
 Design follows usability heuristics: status always visible (last update, runs, tokens, issue count);
 problems first ("Needs attention": rejected messages with the rule broken, warnings, stale, ignored);
-one tab per area with issue badges (recognition, not recall); plain words instead of field names;
+one sidebar link per area with issue badges (recognition, not recall); plain words instead of field names;
 icon + word + colour for every alert (never colour alone); trace calls collapsed until opened;
 a notice (not a forced reload) when a new message is processed; keyboard focus, skip link,
 light and dark mode, phone layout.
@@ -82,7 +92,7 @@ core/                llm.py (model calls, tokens), reader.py (the one AI step), 
 services/            store.py (PostgreSQL), pdf_export.py (Export PDF)
 web/                 templates/, static/ (the interface)
 packs/               sample_pack.txt, practice/change.txt, practice/wrong.txt (message inputs, never read by code as facts)
-tests/               test_edge_cases.py: python3 tests/test_edge_cases.py (17 tests, made-up facts, no model calls)
+tests/               test_edge_cases.py: python3 tests/test_edge_cases.py (22 tests); test_input_formats.py (9 tests)
 docs/                Plan_and_Solution.pdf (team handout)
 out/                 generated: plan.json, state.json, final.txt (upload this), uploads/, archive/  (not in git)
 ```
@@ -91,11 +101,12 @@ Sample run:  `python3 relief.py packs/sample_pack.txt`, then `python3 relief.py 
 
 ## How it works
 
-`message file → reader (1 model call) → typed facts → merge → rule checks + arithmetic → plan → printed trace + Flask interface`
+`message file → plain-text conversion → reader (1 model call) → typed facts → merge → rule checks + arithmetic → plan → printed trace + Flask interface`
 
 | File | Does | What breaks without it |
 |---|---|---|
 | `relief.py` | the one command; keeps state between messages in `out/state.json` | no updates: every message would start from nothing |
+| `core/input.py` | validates UTF-8 text and converts Markdown/DOCX into plain text before reading | binary or formatted input could be silently misread |
 | `core/reader.py` | the only language step: one call turns messy text into typed facts, each with sender, short quote and date | unseen wording and Roman Urdu cannot be read |
 | `core/llm.py` | calls Gemini, records model name and the model's own token counts, retries | no trace; one model error would end the run |
 | `core/planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |

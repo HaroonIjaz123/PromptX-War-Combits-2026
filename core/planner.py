@@ -1,12 +1,19 @@
 """Plain code: merge facts, check proposals, do all arithmetic. No model calls."""
-import math, itertools, re
+import itertools, json, math, re
 
 def num(x, d=0):
     """Numbers may arrive as text from the model: '1,000', 'Rs 2,500', '250 people'."""
     if isinstance(x, bool): return d
-    if isinstance(x, (int, float)): return float(x)
+    if isinstance(x, (int, float)):
+        try: return float(x) if math.isfinite(x) else d
+        except OverflowError: return d
     m = re.search(r"-?\d+(?:\.\d+)?", str(x or "").replace(",", ""))
-    return float(m.group()) if m else d
+    if not m: return d
+    try:
+        value = float(m.group())
+        return value if math.isfinite(value) else d
+    except OverflowError:
+        return d
 
 def key(s): return " ".join(str(s or "").split(":")[-1].lower().split())
 
@@ -55,16 +62,57 @@ def clean(f):
     if num(f.get("women_children_share")) > 1: f["women_children_share"] = f["women_children_share"] / 100  # "70" means 70%
     return f
 
+def _claim_value(value):
+    if isinstance(value, dict):
+        return {key: _claim_value(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        values = [_claim_value(item) for item in value]
+        return sorted(values, key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False))
+    if isinstance(value, str):
+        return " ".join(value.split()).casefold()
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    return value
+
+def deduplicate_facts(facts):
+    """Collapse identical claims across messages, preserving different values and dated fund top-ups."""
+    ordered = sorted((clean(f) for f in facts if isinstance(f, dict) and f.get("type")),
+                     key=lambda f: (f.get("_batch", 0), f.get("date") or ""))
+    unique, indexes, groups = [], {}, {}
+    metadata = {"msg", "date", "_batch"}
+    for fact in ordered:
+        claim = {key: value for key, value in fact.items()
+                 if key not in metadata and value is not None and value != ""}
+        if fact["type"] == "fund" and fact.get("add") is not None:
+            claim["event_date"] = fact.get("date")
+        fingerprint = json.dumps(_claim_value(claim), sort_keys=True, ensure_ascii=False, allow_nan=False)
+        if fingerprint not in indexes:
+            indexes[fingerprint] = len(unique)
+            unique.append(fact)
+            groups[fingerprint] = {"type": fact["type"], "claim": claim, "occurrences": 1,
+                                   "sources": [fact.get("msg")] if fact.get("msg") else []}
+            continue
+        index = indexes[fingerprint]
+        unique[index] = fact
+        group = groups[fingerprint]
+        group["occurrences"] += 1
+        source = fact.get("msg")
+        if source and source not in group["sources"]:
+            group["sources"].append(source)
+    duplicates = [group for group in groups.values() if group["occurrences"] > 1]
+    return sorted(unique, key=lambda f: (f.get("_batch", 0), f.get("date") or "")), duplicates
+
 def merge(facts):
     s = {"camps": {}, "access": {}, "funds": {}, "vehicles": {}, "prices": {}, "families": [], "cfg": {},
-         "constraints": [], "ignored": [], "proposals": [], "stale": [], "why": {}, "doctors": {}, "cold_chain": []}
-    facts = [clean(f) for f in facts if isinstance(f, dict) and f.get("type")]
+         "constraints": [], "ignored": [], "proposals": [], "stale": [], "why": {}, "doctors": {}, "cold_chain": [],
+         "duplicate_facts": []}
+    facts, s["duplicate_facts"] = deduplicate_facts(facts)
     def put(k, v, f):
         if v is None: return
         if k in s["cfg"] and s["cfg"][k] != v:
             s["stale"].append(f"{k}: {s['cfg'][k]} replaced by {v} (newer: {f.get('msg')})")
         s["cfg"][k] = v; s["why"][k] = f.get("msg")
-    for f in sorted(facts, key=lambda f: (f.get("_batch", 0), f.get("date") or "")):
+    for f in facts:
         t = f["type"]
         if t in ("camp", "vehicle", "fund"):
             if t == "camp" and num(f.get("capacity")) > 0:
@@ -173,7 +221,7 @@ def plan(s):
         if c.get(k) is None:
             warn.append(f"MISSING FACT: no message gives {k}; that part of the plan is left empty")
         return num(c.get(k), 0)
-    days = int(need("days")) or 1
+    days = int(need("days"))
     ppf = need("persons_per_family"); share = need("women_children_share")
     kgd = need("kg_per_family_day")
     best, rule = choose_families(s)
@@ -325,6 +373,15 @@ def plan(s):
                    for j, x in enumerate(mine)]
     if not docs: warn.append("No doctor hours found")
 
+    duplicate_decisions = []
+    for duplicate in s["duplicate_facts"]:
+        claim = ", ".join(f"{key}={value}" for key, value in duplicate["claim"].items() if key != "type")
+        sources = "; ".join(duplicate["sources"])
+        detail = f" ({sources})" if sources else ""
+        duplicate_decisions.append(
+            f"Repeated {duplicate['type']} claim counted once: {claim or 'same fact'} "
+            f"reported {duplicate['occurrences']} times{detail}"
+        )
     return {"summary": {"families": fam, "people": people, "days": days, "ration_kg": round(ration_kg),
                         "camp_capacity": cap, "bedding_kits": kits, "trips": len(trips), "transport_rs": tcost},
             "shelter": [{k: x.get(k) for k in ("name", "capacity", "people", "women_children", "others")} for x in camps],
@@ -333,6 +390,6 @@ def plan(s):
             "medical": [{"people": people, "medicine_cost_rs": med_cost, "funded_rs": med}] ,
             "budget": spend + [{"use": "unspent", "fund": s["funds"][k].get("name"), "rs": v} for k, v in balance.items()],
             "shifts": shifts, "doctor": doctor,
-            "decisions": decide + [f"{k} = {c[k]} (source: {s['why'][k]})" for k in c],
+            "decisions": decide + [f"{k} = {c[k]} (source: {s['why'][k]})" for k in c] + duplicate_decisions,
             "warnings": warn, "other_constraints_check_manually": s["constraints"],
             "rejected_or_unapplied": check_proposals(s), "stale": s["stale"], "ignored": s["ignored"]}
