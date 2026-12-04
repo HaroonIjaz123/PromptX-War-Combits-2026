@@ -99,9 +99,6 @@ def make_pdf(plan, runs, source):
     pdf.grid(["Camp", "Time", "Volunteers"], [[x.get("camp"), x.get("time"), x.get("volunteers")] for x in plan.get("shifts", [])], [2.5, 1.5, 3])
     pdf.h2("Decisions and sources")
     for d in plan.get("decisions", []): pdf.bullet("• ", str(d).replace("_", " "), (23, 32, 43))
-    if plan.get("other_constraints_check_manually"):
-        pdf.h2("Rules to check by hand")
-        for x in plan["other_constraints_check_manually"]: pdf.bullet("• ", x, (23, 32, 43))
     pdf.h2("Model use (from the trace)")
     pdf.grid(["Run", "Kind", "File", "Calls", "Areas that called the model", "Tokens"],
               [[r["n"], r["kind"], r.get("file", ""), len(r["calls"]), ", ".join(sorted({c["area"] for c in r["calls"]})) or "none", n(r["tokens"])] for r in runs],
