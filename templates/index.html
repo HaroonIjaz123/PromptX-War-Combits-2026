@@ -259,9 +259,13 @@
 {% elif current == 'trace' %}
   <h2>Trace</h2>
   <p class="lead">Every model call, numbered. Token counts are the model's own figures. Total: <b>{{ total_tokens|n }}</b> tokens.</p>
+  <h3>Tokens per file</h3>
+  <div class="scroll"><table><thead><tr><th scope="col">File</th><th scope="col" class="num">Model calls</th><th scope="col" class="num">Tokens</th></tr></thead>
+  <tbody>{% for f, v in per_file.items() %}<tr><td>{{ f }}</td><td class="num">{{ v[1] }}</td><td class="num">{{ v[0]|n }}</td></tr>{% endfor %}
+  <tr><th scope="row">Total</th><td class="num">{{ runs|map(attribute='calls')|map('length')|sum }}</td><td class="num"><b>{{ total_tokens|n }}</b></td></tr></tbody></table></div>
   {% for r in runs %}
   <section class="row-card">
-    <div class="row-head"><h3>Run {{ r.n }}: {{ r.kind }}</h3><span>{{ r.calls|length }} call{{ 's' if r.calls|length != 1 }} · {{ r.tokens|n }} tokens</span></div>
+    <div class="row-head"><h3>Run {{ r.n }}: {{ r.kind }} · {{ r.file }}</h3><span>{{ r.calls|length }} call{{ 's' if r.calls|length != 1 }} · {{ r.tokens|n }} tokens</span></div>
     <p class="legend">Areas that called the model: <b>{{ r.calls|map(attribute='area')|unique|join(', ') or 'none' }}</b>
       {% if r.affected %} · Areas re-planned by code: {{ r.affected|join(', ') }}{% endif %}
       {% if r.failed %} · <b class="badtext">Model failed, previous plan kept</b>{% endif %}</p>

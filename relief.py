@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One command for every message:  python3 relief.py messages.txt"""
-import hashlib, json, os, sys, time
+import hashlib, json, os, re, sys, time
 BASE = os.path.dirname(os.path.abspath(__file__))
 VENV = os.path.join(BASE, "venv", "bin", "python")
 # Same one command (python3 relief.py <file>), but use the project's venv when it exists: it has the PostgreSQL driver.
@@ -52,7 +52,8 @@ def main():
         facts = read(text, known, trace, timeout=35 if state["batch"] == 0 else 18)
         state["batch"] += 1
         affected = sorted({a for f in facts or [] for a in AREAS.get(f.get("type"), ["other"])})
-        trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]], affected])
+        fname = re.sub(r"^\d{8}-\d{6}_", "", os.path.basename(sys.argv[1]))  # uploads carry a time stamp prefix
+        trace["runs"].append([state["batch"], [c["n"] for c in trace["calls"][before:]], affected, fname])
         status = "model failed" if facts is None else "applied"
         if facts is None:
             print("MODEL FAILED: previous plan kept. Run the same command again.")

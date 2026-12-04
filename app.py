@@ -3,7 +3,7 @@ A file uploaded here is saved and run through that same one command, so every me
 Run:  venv/bin/python app.py   then open http://127.0.0.1:5000"""
 import json, os, re, shutil, subprocess, sys, threading, time
 from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash, Response
-import store
+import store, report
 
 app = Flask(__name__)
 app.secret_key = os.urandom(16)                 # only for the one-time result banner
@@ -54,6 +54,7 @@ def build(plan, state, source=''):
     for u, nums, *rest in trace["runs"]:
         cs = [calls[n] for n in nums if n in calls]
         runs.append({"n": u, "kind": "Full run" if u == 1 else "Update", "calls": cs, "affected": rest[0] if rest else [],
+                     "file": rest[1] if len(rest) > 1 else "not recorded",
                      "tokens": sum(c["tokens"].get("total", 0) for c in cs),
                      "failed": not any(c["tokens"] for c in cs)})
     rejected = []
@@ -81,7 +82,7 @@ def build(plan, state, source=''):
     return dict(plan=plan, s=plan["summary"], runs=runs, rejected=rejected, issues=issues, counts=counts, funds=list(funds.values()),
                 days=sorted(days.items()), slots=slots, camps=camps, grid=grid,
                 total_tokens=sum(r["tokens"] for r in runs), model=trace["calls"][-1]["model"] if trace["calls"] else "none",
-                updated=time.strftime("%H:%M:%S", time.localtime(version())), source=source)
+                per_file=report.per_file(trace), updated=time.strftime("%H:%M:%S", time.localtime(version())), source=source)
 
 @app.template_filter("rs")
 def rs(v):

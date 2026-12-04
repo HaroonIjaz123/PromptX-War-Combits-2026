@@ -103,7 +103,7 @@ def make_pdf(plan, runs, source):
         pdf.h2("Rules to check by hand")
         for x in plan["other_constraints_check_manually"]: pdf.bullet("• ", x, (23, 32, 43))
     pdf.h2("Model use (from the trace)")
-    pdf.grid(["Run", "Kind", "Calls", "Areas that called the model", "Tokens"],
-              [[r["n"], r["kind"], len(r["calls"]), ", ".join(sorted({c["area"] for c in r["calls"]})) or "none", n(r["tokens"])] for r in runs],
-              [0.6, 1.2, 0.8, 2.6, 1])
+    pdf.grid(["Run", "Kind", "File", "Calls", "Areas that called the model", "Tokens"],
+              [[r["n"], r["kind"], r.get("file", ""), len(r["calls"]), ", ".join(sorted({c["area"] for c in r["calls"]})) or "none", n(r["tokens"])] for r in runs],
+              [0.5, 1, 1.8, 0.6, 1.8, 0.9])
     return bytes(pdf.output())
