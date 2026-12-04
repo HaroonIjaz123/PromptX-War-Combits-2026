@@ -3,9 +3,10 @@ A file uploaded here is saved and run through that same one command, so every me
 Run:  venv/bin/python app.py   then open http://127.0.0.1:5000"""
 import json, os, re, shutil, subprocess, sys, threading, time
 from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash, Response
-import store, report
+from services import store
+from core import report
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder="web/templates", static_folder="web/static")
 app.secret_key = os.urandom(16)                 # only for the one-time result banner
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # message files are small text
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -113,7 +114,7 @@ def area(name):
 
 @app.route("/export.pdf")
 def export_pdf():
-    import pdf_export
+    from services import pdf_export
     data = load()
     if not data:
         flash(("bad", "There is no plan to export yet. Upload a message pack first.")); return redirect(url_for("area", name="overview"))

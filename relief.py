@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""One command for every message:  python3 relief.py messages.txt"""
+"""One command for every message:  python3 relief.py packs/sample_pack.txt"""
 import hashlib, json, os, re, sys, time
 BASE = os.path.dirname(os.path.abspath(__file__))
 VENV = os.path.join(BASE, "venv", "bin", "python")
 # Same one command (python3 relief.py <file>), but use the project's venv when it exists: it has the PostgreSQL driver.
 if os.path.exists(VENV) and os.path.realpath(sys.prefix) != os.path.realpath(os.path.join(BASE, "venv")):
     os.execv(VENV, [VENV, os.path.abspath(__file__)] + sys.argv[1:])
-from reader import read
-from planner import merge, plan
-from report import text_trace
+from core.reader import read
+from core.planner import merge, plan
+from core.report import text_trace
 
 # which plan areas a fact type touches (used to report what an update changed)
 AREAS = {"camp": ["shelter", "food", "transport", "shifts"], "access": ["transport", "medical"], "families": ["shelter", "food", "medical", "budget"],
@@ -81,7 +81,7 @@ def main():
     print("=== PLAN\n" + json.dumps(p["summary"]))
     save("out/final.txt", t + "\n=== FINAL PLAN\n" + json.dumps(p, indent=1))
     if status:  # a new run happened (not a repeated message): also keep it in PostgreSQL
-        import store
+        from services import store
         print(store.save_run(state, p, os.path.basename(sys.argv[1]), text, status, round(time.time() - t0, 2)))
     print("Saved: out/final.txt (plan + trace). Interface: venv/bin/python app.py, then open http://127.0.0.1:5000")
 

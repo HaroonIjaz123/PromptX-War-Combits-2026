@@ -16,7 +16,7 @@ Output: printed trace, `out/final.txt` (final plan + full trace, upload this), `
 
 ## PostgreSQL storage (optional)
 
-Every run is also saved to PostgreSQL (`store.py`): tables `packs`, `runs` (file, input text, status, seconds, calls, tokens),
+Every run is also saved to PostgreSQL (`services/store.py`): tables `packs`, `runs` (file, input text, status, seconds, calls, tokens),
 `model_calls` (model, area, why, input, output, token counts), `facts` (JSONB, with source message and date) and `plans` (JSONB).
 The web page shows the plan from PostgreSQL when it holds the newest run, plus a **History** tab of all runs.
 If the database is not set up or is down, nothing breaks: the run prints a warning and everything works from `out/`.
@@ -52,7 +52,7 @@ python3 relief.py packs/email.txt
 ## Export to PDF
 
 The **Export PDF** button (top right of the page) downloads the current plan: key numbers, what needs attention,
-every area, decisions with sources and token use per run. It is built by `pdf_export.py` (fpdf2).
+every area, decisions with sources and token use per run. It is built by `services/pdf_export.py` (fpdf2).
 
 ## Interface (Flask)
 
@@ -72,6 +72,23 @@ icon + word + colour for every alert (never colour alone); trace calls collapsed
 a notice (not a forced reload) when a new message is processed; keyboard focus, skip link,
 light and dark mode, phone layout.
 
+## Folder structure
+
+```
+relief.py            the one command:  python3 relief.py <message file>
+app.py               web interface:    venv/bin/python app.py  ->  http://127.0.0.1:5000
+ingest.py            email helper:     python3 ingest.py mail.eml -o packs/email.txt
+core/                llm.py (model calls, tokens), reader.py (the one AI step), planner.py (rules + arithmetic), report.py (trace)
+services/            store.py (PostgreSQL), pdf_export.py (Export PDF)
+web/                 templates/, static/ (the interface)
+packs/               sample_pack.txt, practice/change.txt, practice/wrong.txt (message inputs, never read by code as facts)
+tests/               test_edge_cases.py: python3 tests/test_edge_cases.py (17 tests, made-up facts, no model calls)
+docs/                Plan_and_Solution.pdf (team handout)
+out/                 generated: plan.json, state.json, final.txt (upload this), uploads/, archive/  (not in git)
+```
+
+Sample run:  `python3 relief.py packs/sample_pack.txt`, then `python3 relief.py packs/practice/change.txt`, then `python3 relief.py packs/practice/wrong.txt`.
+
 ## How it works
 
 `message file → reader (1 model call) → typed facts → merge → rule checks + arithmetic → plan → printed trace + Flask interface`
@@ -79,13 +96,13 @@ light and dark mode, phone layout.
 | File | Does | What breaks without it |
 |---|---|---|
 | `relief.py` | the one command; keeps state between messages in `out/state.json` | no updates: every message would start from nothing |
-| `reader.py` | the only language step: one call turns messy text into typed facts, each with sender, short quote and date | unseen wording and Roman Urdu cannot be read |
-| `llm.py` | calls Gemini, records model name and the model's own token counts, retries | no trace; one model error would end the run |
-| `planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |
-| `report.py` | the printed text trace | no trace in the terminal or in `final.txt` |
-| `app.py` + `templates/` + `static/` | Flask interface: one view per area, alerts, trace panel, upload, history | judges must read raw text |
-| `store.py` | saves runs, calls, facts and plans in PostgreSQL; reads them back for the page | no history; plan only in files |
-| `pdf_export.py` | builds the plan PDF | no printable plan to share |
+| `core/reader.py` | the only language step: one call turns messy text into typed facts, each with sender, short quote and date | unseen wording and Roman Urdu cannot be read |
+| `core/llm.py` | calls Gemini, records model name and the model's own token counts, retries | no trace; one model error would end the run |
+| `core/planner.py` | plain code: merge facts, resolve conflicts, check proposals against rules, all arithmetic and the plan | no valid plan, no rule checks |
+| `core/report.py` | the printed text trace | no trace in the terminal or in `final.txt` |
+| `app.py` + `web/templates/` + `web/static/` | Flask interface: one view per area, alerts, trace panel, upload, history | judges must read raw text |
+| `services/store.py` | saves runs, calls, facts and plans in PostgreSQL; reads them back for the page | no history; plan only in files |
+| `services/pdf_export.py` | builds the plan PDF | no printable plan to share |
 | `ingest.py` | emails (.eml, .mbox, IMAP) to a plain-text pack; dedupe | emails must be copied into a text file by hand |
 
 ## Token use (measured, model's own counts)

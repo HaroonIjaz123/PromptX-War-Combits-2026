@@ -2,7 +2,7 @@
 import json, os, time, urllib.request, urllib.error
 
 def load_env():
-    env = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    env = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")  # project root
     if os.path.exists(env):
         for line in open(env, encoding="utf-8"):
             k, sep, v = line.strip().partition("=")

@@ -2,7 +2,7 @@
 Token saving: code numbers the messages, so the model returns only a message number per fact (not a quote)
 and each message's date once (not once per fact). Code attaches the original text and date to every fact."""
 import datetime, re
-from llm import call_json
+from core.llm import call_json
 
 SCHEMA = """Read relief messages (English/Roman Urdu). Each starts with [n]. Return compact JSON:
 {"dates":{"n":"YYYY-MM-DD"},"facts":[{"m":n,"type":"...",...}]}
