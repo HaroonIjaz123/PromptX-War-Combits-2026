@@ -2,7 +2,7 @@
 A file uploaded here is saved and run through that same one command, so every message is handled the same way.
 Run:  venv/bin/python app.py   then open http://127.0.0.1:5000"""
 import json, os, re, shutil, subprocess, sys, threading, time
-from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash, Response
+from flask import Flask, render_template, redirect, url_for, jsonify, abort, request, flash, Response, session
 from services import store
 from core import report
 from core.input import InputError, convert_bytes
@@ -107,11 +107,18 @@ def home():
 @app.route("/area/<name>")
 def area(name):
     if name not in dict(AREAS): abort(404)
-    data = load()
+    current_version = version()
+    data = None if session.get("cleared_version") == current_version else load()
     ctx = build(*data) if data else {}
     if name == "history":
         ctx["history"], ctx["history_error"] = store.history()
-    return render_template("index.html", areas=AREAS, current=name, has_plan=bool(data), version=version(), imap=imap_ready(), **ctx)
+    return render_template("index.html", areas=AREAS, current=name, has_plan=bool(data), version=current_version, imap=imap_ready(), **ctx)
+
+@app.post("/clear-dashboard")
+def clear_dashboard():
+    session["cleared_version"] = version()
+    flash(("ok", "Dashboard cleared for this browser. Saved plans and history are unchanged."))
+    return redirect(url_for("area", name="overview"))
 
 @app.route("/export.pdf")
 def export_pdf():
